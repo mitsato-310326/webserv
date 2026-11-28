@@ -1,7 +1,7 @@
 NAME = webserv
 SERVER = webserv-server
 
-SRC = src/HttpRequestsParser/ParseRequestLine.cpp \
+PARSER_SRC = src/HttpRequestsParser/ParseRequestLine.cpp \
 	  src/HttpRequestsParser/ParseHost.cpp \
 	  src/HttpRequestsParser/ParseContentLength.cpp \
 	  src/HttpRequestsParser/ParseTransferEncoding.cpp \
@@ -10,17 +10,13 @@ SRC = src/HttpRequestsParser/ParseRequestLine.cpp \
 	  src/HttpRequestsParser/Parser.cpp \
 	  src/HttpRequestsParser/ParseUtils.cpp \
 	  src/HttpRequestsParser/Exceptions.cpp \
-	  src/Test/HttpRequestsTest.cpp \
-	  src/Test/TestScript.cpp \
 	  src/StringUtils.cpp \
 	  src/UrlDecode.cpp
 
+SRC = ${PARSER_SRC} src/Test/HttpRequestsTest.cpp src/Test/TestScript.cpp
 OBJS = ${SRC:.cpp=.o}
-SERVER_SRC = src/main.cpp src/listener.cpp src/event_loop.cpp \
-             src/client_events.cpp src/client.cpp src/HttpRequestsParser/ParserMock.cpp \
-			 src/HttpRequestsParser/ParseRequestLine.cpp src/HttpRequestsParser/ParseHost.cpp \
-			 src/StringUtils.cpp \
-	  src/UrlDecode.cpp
+SERVER_SRC = src/main.cpp src/server/ListenSocket.cpp src/server/EventLoop.cpp \
+             src/server/Client.cpp ${PARSER_SRC}
 SERVER_OBJS = ${SERVER_SRC:.cpp=.o}
 ALL_OBJS = $(sort ${OBJS} ${SERVER_OBJS})
 DEPS = ${ALL_OBJS:.o=.d}
