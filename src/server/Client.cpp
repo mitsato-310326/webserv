@@ -1,13 +1,9 @@
 #include "Client.hpp"
 
-#include "Cgi.hpp"
-#include "HttpError.hpp"
 #include "ListenSocket.hpp"
 #include "RequestHandler.hpp"
 #include "ResponseHelpers.hpp"
 #include "ServerError.hpp"
-#include <exception>
-#include <iostream>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -16,38 +12,21 @@ static const int IDLE_TIMEOUT_SECONDS = 3;
 
 Client::Client(const ListenSocket& listener)
 	: _sent(0), _state(Reading), _lastActivity(std::time(NULL)), _server(&listener.DefaultServer()),
-	  _cgi(NULL), _fd(listener.AcceptConnection())
+	  _fd(listener.AcceptConnection())
 {
 }
 
 Client::~Client()
 {
-	delete _cgi;
 	close(_fd);
 }
 
 std::size_t Client::AppendPollFds(std::vector<pollfd>& fds) const
 {
-	// CGI 実行中もソケットを読み取りで登録し、相手が切断したことに気づけるようにする。
 	const short socketEvents = _state == SendingThenClose ? POLLOUT : POLLIN;
 	pollfd socket = {_fd, socketEvents, 0};
 	fds.push_back(socket);
-	if (_state != RunningCgi)
-		return (1);
-	std::size_t added = 1;
-	if (_cgi->InputFd() >= 0)
-	{
-		pollfd input = {_cgi->InputFd(), POLLOUT, 0};
-		fds.push_back(input);
-		++added;
-	}
-	if (_cgi->OutputFd() >= 0)
-	{
-		pollfd output = {_cgi->OutputFd(), POLLIN, 0};
-		fds.push_back(output);
-		++added;
-	}
-	return (added);
+	return (1);
 }
 
 bool Client::CheckTimeout(std::time_t now)
@@ -64,10 +43,6 @@ bool Client::CheckTimeout(std::time_t now)
 			_lastActivity = now;
 			PrepareResponse(MakeErrorResponse(408, _server));
 			return (true);
-		case RunningCgi:
-			if (_cgi->IsTimedOut(now))
-				FinishCgi(MakeErrorResponse(504, _server));
-			return (true);
 		case SendingThenClose:
 			return (!idle);
 	}
@@ -76,11 +51,8 @@ bool Client::CheckTimeout(std::time_t now)
 
 bool Client::HandleEvents(const pollfd* entries, std::size_t count)
 {
-	if (!HandleSocket(entries[0].revents))
-		return (false);
-	for (std::size_t i = 1; i < count && _state == RunningCgi; ++i)
-		HandleCgi(entries[i]);
-	return (true);
+	(void)count;
+	return (HandleSocket(entries[0].revents));
 }
 
 bool Client::HandleSocket(short events)
@@ -93,48 +65,12 @@ bool Client::HandleSocket(short events)
 			if (events & POLLIN)
 				return (ReadRequest());
 			break;
-		case RunningCgi:
-			if (events & POLLIN)
-				return (WatchDisconnect());
-			break;
 		case SendingThenClose:
 			if (events & POLLOUT)
 				return (WriteResponse());
 			break;
 	}
 	return (!(events & POLLHUP));
-}
-
-// poll がそのパイプについて何か知らせたときだけ、1回だけ読み書きする。
-void Client::HandleCgi(const pollfd& entry)
-{
-	if (!entry.revents)
-		return;
-	if (entry.fd == _cgi->InputFd())
-		_cgi->OnWritable();
-	else if (entry.fd == _cgi->OutputFd())
-		_cgi->OnReadable();
-	if (_cgi->OutputFd() >= 0)
-		return;
-	try
-	{
-		FinishCgi(_cgi->BuildResponse());
-	}
-	catch (const HttpError& error)
-	{
-		FinishCgi(MakeErrorResponse(error.Status(), _server));
-	}
-}
-
-// CGI の実行中に届いたデータは使わない（1接続1リクエスト）。0 バイトなら相手が切断した。
-bool Client::WatchDisconnect()
-{
-	char buf[RECEIVE_BUFFER_BYTES];
-	
-	const ssize_t n = recv(_fd, buf, sizeof(buf), 0);
-	if (n < 0)
-		throw ConnectionError("recv failed");
-	return (n > 0);
 }
 
 // 受け取った分をためて、パーサーにかける。
@@ -202,32 +138,10 @@ void Client::OnRequestComplete(const HttpRequests& request)
 			PrepareResponse(next.response);
 			break;
 		case HandlerResult::RunCgi:
-			StartCgi(request, next.scriptPath, next.interpreter);
+			// CGI の実行は別の担当者が実装中（issue #8）。つながるまでは 501 を返す。
+			PrepareResponse(MakeErrorResponse(501, _server));
 			break;
 	}
-}
-
-void Client::StartCgi(const HttpRequests& request, const std::string& scriptPath, const std::string& interpreter)
-{
-	try
-	{
-		_cgi = new Cgi(request, scriptPath, interpreter);
-		_cgi->Start();
-		_state = RunningCgi;
-	}
-	catch (const std::exception& error)
-	{
-		std::clog << "cgi: " << error.what() << '\n';
-		FinishCgi(MakeErrorResponse(500, _server));
-	}
-}
-
-void Client::FinishCgi(const HttpResponse& response)
-{
-	delete _cgi;
-	_cgi = NULL;
-	_lastActivity = std::time(NULL);
-	PrepareResponse(response);
 }
 
 void Client::PrepareResponse(const HttpResponse& response)

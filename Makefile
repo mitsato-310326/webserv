@@ -18,7 +18,7 @@ OBJS = ${SRC:.cpp=.o}
 SERVER_SRC = src/main.cpp src/server/ListenSocket.cpp src/server/EventLoop.cpp \
              src/server/Client.cpp src/config_parser/ConfigParser.cpp \
              src/response/HttpResponse.cpp src/response/ResponseHelpers.cpp \
-             src/response/RequestHandler.cpp src/response/StaticFile.cpp src/cgi/Cgi.cpp \
+             src/response/RequestHandler.cpp src/response/StaticFile.cpp \
              src/methods/Get.cpp src/methods/Post.cpp src/methods/Delete.cpp ${PARSER_SRC}
 SERVER_OBJS = ${SERVER_SRC:.cpp=.o}
 ALL_OBJS = $(sort ${OBJS} ${SERVER_OBJS})
