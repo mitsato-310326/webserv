@@ -1,0 +1,44 @@
+=== ServerConfig dump (1 server(s)) ===
+server[0] {
+  listen          : 0.0.0.0:80
+  server_name     : (none)
+  root            : "/var/www"
+  index           : (none)
+  max_body_size   : 1048576
+  error_page      : (none)
+  locations (3)
+    location ~ "\.php$" {
+      root            : "/var/www"
+      index           : (none)
+      allowed_methods : (none)
+      autoindex       : off
+      return          : code=0 target=""
+      upload_store    : ""
+      max_body_size   : 1
+      cgi_path        :
+        .php -> "/usr/bin/php-cgi"
+    }
+    location ~ "\.py$" {
+      root            : "/var/www"
+      index           : (none)
+      allowed_methods : (none)
+      autoindex       : off
+      return          : code=0 target=""
+      upload_store    : ""
+      max_body_size   : 1
+      cgi_path        :
+        .py -> "/usr/bin/python3"
+    }
+    location ~ "\.sh$" {
+      root            : "/var/www"
+      index           : (none)
+      allowed_methods : (none)
+      autoindex       : off
+      return          : code=0 target=""
+      upload_store    : ""
+      max_body_size   : 1
+      cgi_path        :
+        .sh -> "/bin/bash"
+    }
+}
+=== end of dump ===

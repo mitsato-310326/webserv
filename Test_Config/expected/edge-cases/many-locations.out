@@ -1,0 +1,62 @@
+=== ServerConfig dump (1 server(s)) ===
+server[0] {
+  listen          : 0.0.0.0:80
+  server_name     : "example.com"
+  root            : "/var/www"
+  index           : (none)
+  max_body_size   : 1048576
+  error_page      : (none)
+  locations (5)
+    location "/" {
+      root            : "/var/www"
+      index           : "index.html"
+      allowed_methods : (none)
+      autoindex       : off
+      return          : code=0 target=""
+      upload_store    : ""
+      max_body_size   : 1
+      cgi_path        : (none)
+    }
+    location "/api" {
+      root            : "/var/www"
+      index           : (none)
+      allowed_methods : "GET", "POST"
+      autoindex       : off
+      return          : code=0 target=""
+      upload_store    : ""
+      max_body_size   : 1
+      cgi_path        : (none)
+    }
+    location "/static" {
+      root            : "/var/www"
+      index           : (none)
+      allowed_methods : (none)
+      autoindex       : on
+      return          : code=0 target=""
+      upload_store    : ""
+      max_body_size   : 1
+      cgi_path        : (none)
+    }
+    location "/upload" {
+      root            : "/var/www"
+      index           : (none)
+      allowed_methods : "POST"
+      autoindex       : off
+      return          : code=0 target=""
+      upload_store    : "/tmp/uploads"
+      max_body_size   : 1
+      cgi_path        : (none)
+    }
+    location ~ "\.php$" {
+      root            : "/var/www"
+      index           : (none)
+      allowed_methods : (none)
+      autoindex       : off
+      return          : code=0 target=""
+      upload_store    : ""
+      max_body_size   : 1
+      cgi_path        :
+        .php -> "/usr/bin/php-cgi"
+    }
+}
+=== end of dump ===

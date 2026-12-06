@@ -1,0 +1,11 @@
+=== ServerConfig dump (1 server(s)) ===
+server[0] {
+  listen          : 0.0.0.0:80
+  server_name     : "example.com", "www.example.com", "api.example.com"
+  root            : "/var/www"
+  index           : (none)
+  max_body_size   : 1048576
+  error_page      : (none)
+  locations (0)
+}
+=== end of dump ===

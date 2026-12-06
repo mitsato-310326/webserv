@@ -1,7 +1,8 @@
 NAME = test_config
 
 SRC = main.cpp \
-      ../src/config_parser/ConfigParser.cpp
+      ../src/config_parser/ConfigParser.cpp \
+      ../src/config_parser/ConfigDebug.cpp
 
 OBJS = ${SRC:.cpp=.o}
 DEPS = ${OBJS:.o=.d}

@@ -1,0 +1,5 @@
+Status: 302 Found
+Location: https://example.com/next
+Content-Type: text/plain
+
+Moved temporarily
