@@ -1,6 +1,7 @@
 #include "Client.hpp"
 
 #include "Cgi.hpp"
+#include "HttpError.hpp"
 #include "ListenSocket.hpp"
 #include "RequestHandler.hpp"
 #include "ResponseHelpers.hpp"
@@ -51,11 +52,26 @@ std::size_t Client::AppendPollFds(std::vector<pollfd>& fds) const
 
 bool Client::CheckTimeout(std::time_t now)
 {
-	if (_state != RunningCgi)
-		return (std::difftime(now, _lastActivity) < IDLE_TIMEOUT_SECONDS);
-	if (_cgi->IsTimedOut(now))
-		FinishCgi(MakeErrorResponse(504, _server));
-	return (true);
+	const bool idle = std::difftime(now, _lastActivity) >= IDLE_TIMEOUT_SECONDS;
+	switch (_state)
+	{
+		case Reading:
+			// 何も届いていない接続は黙って閉じる。途中まで届いて止まったものには 408 を返す。
+			if (!idle)
+				return (true);
+			if (_buffer.empty())
+				return (false);
+			_lastActivity = now;
+			PrepareResponse(MakeErrorResponse(408, _server));
+			return (true);
+		case RunningCgi:
+			if (_cgi->IsTimedOut(now))
+				FinishCgi(MakeErrorResponse(504, _server));
+			return (true);
+		case SendingThenClose:
+			return (!idle);
+	}
+	return (false);
 }
 
 bool Client::HandleEvents(const pollfd* entries, std::size_t count)
@@ -98,14 +114,23 @@ void Client::HandleCgi(const pollfd& entry)
 		_cgi->OnWritable();
 	else if (entry.fd == _cgi->OutputFd())
 		_cgi->OnReadable();
-	if (_cgi->OutputFd() < 0)
+	if (_cgi->OutputFd() >= 0)
+		return;
+	try
+	{
 		FinishCgi(_cgi->BuildResponse());
+	}
+	catch (const HttpError& error)
+	{
+		FinishCgi(MakeErrorResponse(error.Status(), _server));
+	}
 }
 
 // CGI の実行中に届いたデータは使わない（1接続1リクエスト）。0 バイトなら相手が切断した。
 bool Client::WatchDisconnect()
 {
 	char buf[RECEIVE_BUFFER_BYTES];
+	
 	const ssize_t n = recv(_fd, buf, sizeof(buf), 0);
 	if (n < 0)
 		throw ConnectionError("recv failed");

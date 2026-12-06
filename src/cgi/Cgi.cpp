@@ -1,6 +1,7 @@
 // 仮実装: イベントループへの組み込みを確認するための最小限の中身。
 // issue #8 の担当者が、inc/Cgi.hpp の形を保ったまま本実装に置き換える。
 #include "Cgi.hpp"
+#include "HttpError.hpp"
 #include "ServerError.hpp"
 #include <cctype>
 #include <cerrno>
@@ -191,6 +192,19 @@ void Cgi::CloseOutput()
 	_outputFd = -1;
 }
 
+// "Status: 404 Not Found" の先頭3桁を番号として読む。数字でない・範囲外なら 502。
+static int ParseStatus(const std::string& value)
+{
+	if (value.size() < 3 || !std::isdigit(static_cast<unsigned char>(value[0]))
+		|| !std::isdigit(static_cast<unsigned char>(value[1])) || !std::isdigit(static_cast<unsigned char>(value[2]))
+		|| (value.size() > 3 && value[3] != ' '))
+		throw HttpError(502);
+	const int status = std::atoi(value.substr(0, 3).c_str());
+	if (status < 100 || status > 599)
+		throw HttpError(502);
+	return (status);
+}
+
 HttpResponse Cgi::BuildResponse() const
 {
 	std::string::size_type end = _output.find("\r\n\r\n");
@@ -201,7 +215,7 @@ HttpResponse Cgi::BuildResponse() const
 		bodyStart = end + 2;
 	}
 	if (end == std::string::npos)
-		return (HttpResponse(502));
+		throw HttpError(502);
 
 	HttpResponse response(200);
 	std::string contentType = "text/html";
@@ -213,12 +227,12 @@ HttpResponse Cgi::BuildResponse() const
 			line.erase(line.size() - 1);
 		const std::string::size_type colon = line.find(':');
 		if (colon == std::string::npos)
-			return (HttpResponse(502));
+			throw HttpError(502);
 		const std::string name = line.substr(0, colon);
 		std::string value = line.substr(colon + 1);
 		value.erase(0, value.find_first_not_of(" \t"));
 		if (name == "Status")
-			response.SetStatus(std::atoi(value.c_str()));
+			response.SetStatus(ParseStatus(value));
 		else if (name == "Content-Type")
 			contentType = value;
 		else

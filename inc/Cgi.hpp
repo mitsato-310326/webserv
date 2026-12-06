@@ -22,7 +22,7 @@ class Cgi
 		bool OnReadable();                    // まだ出力が続きそうなら true
 		bool IsTimedOut(std::time_t now) const;
 		void Kill();
-		HttpResponse BuildResponse() const;   // 出力を HTTP の返事に組み立て直す
+		HttpResponse BuildResponse() const;   // 出力を HTTP の返事に組み立て直す。壊れていれば HttpError(502)
 
 	private:
 		Cgi(const Cgi&);

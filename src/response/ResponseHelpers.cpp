@@ -21,7 +21,7 @@ static bool ReadErrorPage(const ServerConfig& server, int status, std::string& b
 {
 	const std::map<int, std::string>& pages = server.getErrorPages();
 	const std::map<int, std::string>::const_iterator found = pages.find(status);
-	if (found == pages.end())
+	if (found == pages.end() || server.getRoot().empty())
 		return (false);
 	std::ifstream file((server.getRoot() + found->second).c_str(), std::ios::in | std::ios::binary);
 	if (!file.is_open())

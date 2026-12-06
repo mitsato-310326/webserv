@@ -87,10 +87,14 @@ static const LocationConfig* MatchCgiLocation(const ServerConfig& server, const 
 	return (NULL);
 }
 
+// root が設定されていなければ、配るものがないので 404。
+// （空のまま "/index.html" とつなぐと、パソコンのルート "/" から配ってしまうため）
 static const std::string& RootFor(const ServerConfig& server, const LocationConfig* location)
 {
 	if (location && !location->getRoot().empty())
 		return (location->getRoot());
+	if (server.getRoot().empty())
+		throw HttpError(404);
 	return (server.getRoot());
 }
 
@@ -210,7 +214,8 @@ static HandlerResult Placeholder(const HttpRequests& request, const ServerConfig
 	response.SetBody("<!DOCTYPE html>\n<html>\n<body>\n<h1>webserv</h1>\n<p>"
 		+ EscapeHtml(request.method) + " " + EscapeHtml(request.path) + "</p>\n<p>location: "
 		+ EscapeHtml(location ? location->getPath() : "(none)") + "</p>\n<p>root: "
-		+ EscapeHtml(RootFor(server, location)) + "</p>\n</body>\n</html>\n", "text/html");
+		+ EscapeHtml(location && !location->getRoot().empty() ? location->getRoot() : server.getRoot())
+		+ "</p>\n</body>\n</html>\n", "text/html");
 	return (Respond(response));
 }
 
