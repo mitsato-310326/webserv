@@ -3,9 +3,18 @@
 #include <fstream>
 #include <sstream>
 
+// std::to_string は C++11 以降なので、C++98 で使える形で数値を文字列にする。
+template <typename T>
+static std::string toText(T value)
+{
+	std::ostringstream oss;
+	oss << value;
+	return oss.str();
+}
+
 static std::string where(int lineNum)
 {
-	return "Line " + std::to_string(lineNum) + ": ";
+	return "Line " + toText(lineNum) + ": ";
 }
 
 static std::string toLower(const std::string &str)
@@ -42,8 +51,8 @@ static long parseRangedNumber(const std::string &text, long min, long max, const
 		throw ConfigParseException(where(lineNum) + "Invalid " + label + " '" + text + "'");
 	long value = text.length() > 9 ? max + 1 : toDecimal(text);
 	if (value < min || value > max)
-		throw ConfigParseException(where(lineNum) + label + " out of range (" + std::to_string(min) + "-"
-			+ std::to_string(max) + "): " + text);
+		throw ConfigParseException(where(lineNum) + label + " out of range (" + toText(min) + "-"
+			+ toText(max) + "): " + text);
 	return value;
 }
 
@@ -99,14 +108,14 @@ static void requireCount(const std::string &name, const std::vector<std::string>
 {
 	if (values.size() != count)
 		throw ConfigParseException(where(lineNum) + "Directive '" + name + "' expects "
-			+ std::to_string(count) + " value(s)");
+			+ toText(count) + " value(s)");
 }
 
 static void requireAtLeast(const std::string &name, const std::vector<std::string> &values, size_t count, int lineNum)
 {
 	if (values.size() < count)
 		throw ConfigParseException(where(lineNum) + "Directive '" + name + "' expects at least "
-			+ std::to_string(count) + " value(s)");
+			+ toText(count) + " value(s)");
 }
 
 ConfigParser::ConfigParser()

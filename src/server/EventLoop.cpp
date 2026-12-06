@@ -1,5 +1,6 @@
 #include "EventLoop.hpp"
 #include "Client.hpp"
+#include "ListenSocket.hpp"
 #include "ServerError.hpp"
 #include <cerrno>
 #include <ctime>
@@ -10,31 +11,85 @@
 static const int POLL_TIMEOUT_MS = 1000;
 static const int ACCEPT_RETRY_DELAY_SECONDS = 1;
 static const int IGNORED_POLL_FD = -1;
-static const std::size_t LISTENER_POLL_SLOTS = 1;
 static const std::size_t POLL_CAPACITY_GROWTH_FACTOR = 2;
+static const char* const IPV4_ANY = "0.0.0.0";
 
-EventLoop::EventLoop(unsigned short port) : _listener(port)
+// 同じ port に 0.0.0.0 があれば、個別の IPv4 アドレスはそちらで受けられるので開かない。
+// （両方 bind すると "Address already in use" になる）
+static std::vector<ListenAddress> CollectListenAddresses(const std::vector<ServerConfig>& servers)
 {
+	std::vector<ListenAddress> all;
+	for (std::size_t s = 0; s < servers.size(); ++s)
+	{
+		const std::vector<ListenAddress>& listens = servers[s].getListens();
+		all.insert(all.end(), listens.begin(), listens.end());
+	}
+
+	std::vector<ListenAddress> unique;
+	for (std::size_t i = 0; i < all.size(); ++i)
+	{
+		bool skip = false;
+		for (std::size_t j = 0; j < all.size() && !skip; ++j)
+		{
+			const bool samePort = all[j].getPort() == all[i].getPort();
+			skip = samePort && all[i].getHost() != IPV4_ANY && all[j].getHost() == IPV4_ANY
+				&& all[i].getHost().find(':') == std::string::npos;
+		}
+		for (std::size_t k = 0; k < unique.size() && !skip; ++k)
+			skip = unique[k].getHost() == all[i].getHost() && unique[k].getPort() == all[i].getPort();
+		if (!skip)
+			unique.push_back(all[i]);
+	}
+	return (unique);
+}
+
+EventLoop::EventLoop(const std::vector<ServerConfig>& servers) : _servers(servers)
+{
+	try
+	{
+		OpenListeners();
+	}
+	catch (...)
+	{
+		for (std::size_t i = 0; i < _listeners.size(); ++i)
+			delete _listeners[i];
+		throw;
+	}
+}
+
+void EventLoop::OpenListeners()
+{
+	const std::vector<ListenAddress> addresses = CollectListenAddresses(_servers);
+	if (addresses.empty())
+		throw ServerError("no listen address in configuration");
+	_listeners.reserve(addresses.size());
+	for (std::size_t i = 0; i < addresses.size(); ++i)
+	{
+		_listeners.push_back(new ListenSocket(addresses[i]));
+		std::clog << "listening on " << addresses[i].getHost() << ':' << addresses[i].getPort() << '\n';
+	}
 }
 
 EventLoop::~EventLoop()
 {
 	for (std::size_t i = 0; i < _clients.size(); ++i)
 		delete _clients[i];
+	for (std::size_t i = 0; i < _listeners.size(); ++i)
+		delete _listeners[i];
 }
 
-void EventLoop::AcceptClient(std::vector<pollfd>& fds)
+void EventLoop::AcceptClient(const ListenSocket& listener, std::vector<pollfd>& fds)
 {
-	std::auto_ptr<Client> client(new Client(_listener));
+	std::auto_ptr<Client> client(new Client(listener));
 	// 次の poll に必要な領域も、接続を登録する前に確保する。
-	const std::size_t clientsAfterAccept = _clients.size() + 1;
-	if (fds.capacity() < clientsAfterAccept + LISTENER_POLL_SLOTS)
-		fds.reserve(fds.capacity() * POLL_CAPACITY_GROWTH_FACTOR);
+	const std::size_t entriesAfterAccept = _clients.size() + 1 + _listeners.size();
+	if (fds.capacity() < entriesAfterAccept)
+		fds.reserve(fds.capacity() * POLL_CAPACITY_GROWTH_FACTOR + 1);
 	_clients.push_back(client.get());
 	client.release();
 }
 
-// クライアントの添字は _clients と共通。最後の要素が待受ソケット。
+// 先頭から _clients と同じ添字でクライアント、その後ろに待受ソケットを _listeners の順で並べる。
 void EventLoop::BuildPollSet(std::vector<pollfd>& fds, bool acceptEnabled) const
 {
 	fds.clear();
@@ -43,8 +98,11 @@ void EventLoop::BuildPollSet(std::vector<pollfd>& fds, bool acceptEnabled) const
 		pollfd entry = {_clients[i]->GetFd(), _clients[i]->PollEvents(), 0};
 		fds.push_back(entry);
 	}
-	pollfd listener = {acceptEnabled ? _listener.GetFd() : IGNORED_POLL_FD, POLLIN, 0};
-	fds.push_back(listener);
+	for (std::size_t i = 0; i < _listeners.size(); ++i)
+	{
+		pollfd listener = {acceptEnabled ? _listeners[i]->GetFd() : IGNORED_POLL_FD, POLLIN, 0};
+		fds.push_back(listener);
+	}
 }
 
 void EventLoop::HandleClients(const std::vector<pollfd>& fds)
@@ -72,7 +130,7 @@ void EventLoop::HandleClients(const std::vector<pollfd>& fds)
 void EventLoop::Run(const volatile std::sig_atomic_t& stopRequested)
 {
 	std::vector<pollfd> fds;
-	fds.reserve(LISTENER_POLL_SLOTS);
+	fds.reserve(_listeners.size());
 	std::time_t acceptAfter = 0;
 	while (!stopRequested)
 	{
@@ -83,15 +141,22 @@ void EventLoop::Run(const volatile std::sig_atomic_t& stopRequested)
 		if (ready < 0 || stopRequested)
 			continue;
 
-		const short listenerEvents = fds.back().revents;
-		if (listenerEvents & (POLLERR | POLLHUP | POLLNVAL))
-			throw ServerError("poll: listening socket is unavailable");
-		HandleClients(fds);
-		if (listenerEvents & POLLIN)
+		const std::size_t firstListener = _clients.size();
+		std::vector<short> listenerEvents(_listeners.size());
+		for (std::size_t i = 0; i < _listeners.size(); ++i)
 		{
+			listenerEvents[i] = fds[firstListener + i].revents;
+			if (listenerEvents[i] & (POLLERR | POLLHUP | POLLNVAL))
+				throw ServerError("poll: listening socket is unavailable");
+		}
+		HandleClients(fds);
+		for (std::size_t i = 0; i < _listeners.size(); ++i)
+		{
+			if (!(listenerEvents[i] & POLLIN))
+				continue;
 			try
 			{
-				AcceptClient(fds);
+				AcceptClient(*_listeners[i], fds);
 			}
 			catch (const std::exception& error)
 			{
