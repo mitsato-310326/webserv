@@ -3,15 +3,33 @@
 
 # include "HttpRequests.hpp"
 # include "HttpResponse.hpp"
+# include <string>
 
 class ServerConfig;
 
-// 完成したリクエストから、返す HttpResponse を決める。
-// いまは仮の実装で、静的ファイル・POST・DELETE・CGI はここに足していく。
+// RequestHandler が決めた「次にすること」。すぐ返事を返すか、CGI を起動するか。
+struct HandlerResult
+{
+	enum Kind
+	{
+		Respond,
+		RunCgi
+	};
+
+	Kind kind;
+	HttpResponse response;    // Respond のとき送る返事
+	std::string scriptPath;   // RunCgi のとき実行するスクリプト（root からの場所）
+	std::string interpreter;  // RunCgi のとき使うプログラム（cgi_path の値）
+
+	HandlerResult() : kind(Respond) {}
+};
+
+// 完成したリクエストから、次にすることを決める。
+// 入口のチェック（505・301・405・413）と CGI の判断はここで行う。
 class RequestHandler
 {
 	public:
-		static HttpResponse Handle(const HttpRequests& request, const ServerConfig& server);
+		static HandlerResult Handle(const HttpRequests& request, const ServerConfig& server);
 
 	private:
 		RequestHandler();

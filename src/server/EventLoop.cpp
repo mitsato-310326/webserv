@@ -12,6 +12,8 @@ static const int POLL_TIMEOUT_MS = 1000;
 static const int ACCEPT_RETRY_DELAY_SECONDS = 1;
 static const int IGNORED_POLL_FD = -1;
 static const std::size_t POLL_CAPACITY_GROWTH_FACTOR = 2;
+// 1クライアントが poll に登録する fd の最大数（ソケット＋CGI のパイプ2本）
+static const std::size_t MAX_POLL_FDS_PER_CLIENT = 3;
 static const char* const IPV4_ANY = "0.0.0.0";
 
 // 同じ port に 0.0.0.0 があれば、個別の IPv4 アドレスはそちらで受けられるので開かない。
@@ -101,21 +103,25 @@ void EventLoop::AcceptClient(const ListenSocket& listener, std::vector<pollfd>& 
 {
 	std::auto_ptr<Client> client(new Client(listener));
 	// 次の poll に必要な領域も、接続を登録する前に確保する。
-	const std::size_t entriesAfterAccept = _clients.size() + 1 + _listeners.size();
+	const std::size_t entriesAfterAccept = (_clients.size() + 1) * MAX_POLL_FDS_PER_CLIENT + _listeners.size();
 	if (fds.capacity() < entriesAfterAccept)
-		fds.reserve(fds.capacity() * POLL_CAPACITY_GROWTH_FACTOR + 1);
+		fds.reserve(entriesAfterAccept * POLL_CAPACITY_GROWTH_FACTOR);
+	_pollStart.reserve(_clients.size() + 1);
+	_pollCount.reserve(_clients.size() + 1);
 	_clients.push_back(client.get());
 	client.release();
 }
 
-// 先頭から _clients と同じ添字でクライアント、その後ろに待受ソケットを _listeners の順で並べる。
-void EventLoop::BuildPollSet(std::vector<pollfd>& fds, bool acceptEnabled) const
+// 先頭からクライアントごとの fd（ソケット、CGI のパイプ）、その後ろに待受ソケットを _listeners の順で並べる。
+void EventLoop::BuildPollSet(std::vector<pollfd>& fds, bool acceptEnabled)
 {
 	fds.clear();
+	_pollStart.resize(_clients.size());
+	_pollCount.resize(_clients.size());
 	for (std::size_t i = 0; i < _clients.size(); ++i)
 	{
-		pollfd entry = {_clients[i]->GetFd(), _clients[i]->PollEvents(), 0};
-		fds.push_back(entry);
+		_pollStart[i] = fds.size();
+		_pollCount[i] = _clients[i]->AppendPollFds(fds);
 	}
 	for (std::size_t i = 0; i < _listeners.size(); ++i)
 	{
@@ -133,13 +139,13 @@ void EventLoop::HandleClients(const std::vector<pollfd>& fds)
 		const std::size_t i = remaining - 1;
 		try
 		{
-			if (!_clients[i]->IsIdle(now) &&
-				(!fds[i].revents || _clients[i]->HandleEvents(fds[i].revents)))
+			if (_clients[i]->CheckTimeout(now) &&
+				_clients[i]->HandleEvents(&fds[_pollStart[i]], _pollCount[i]))
 				continue;
 		}
 		catch (const std::exception& error)
 		{
-			std::clog << "client " << fds[i].fd << ": " << error.what() << '\n';
+			std::clog << "client " << _clients[i]->GetFd() << ": " << error.what() << '\n';
 		}
 		delete _clients[i];
 		_clients.erase(_clients.begin() + i);
@@ -160,7 +166,7 @@ void EventLoop::Run(const volatile std::sig_atomic_t& stopRequested)
 		if (ready < 0 || stopRequested)
 			continue;
 
-		const std::size_t firstListener = _clients.size();
+		const std::size_t firstListener = fds.size() - _listeners.size();
 		std::vector<short> listenerEvents(_listeners.size());
 		for (std::size_t i = 0; i < _listeners.size(); ++i)
 		{

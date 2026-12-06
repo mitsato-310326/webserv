@@ -22,13 +22,16 @@ class EventLoop
 		EventLoop& operator=(const EventLoop&);
 		void OpenListeners();
 		void AssignServers();
-		void BuildPollSet(std::vector<pollfd>& fds, bool acceptEnabled) const;
+		void BuildPollSet(std::vector<pollfd>& fds, bool acceptEnabled);
 		void HandleClients(const std::vector<pollfd>& fds);
 		void AcceptClient(const ListenSocket& listener, std::vector<pollfd>& fds);
 
 		std::vector<ServerConfig> _servers;
 		std::vector<ListenSocket*> _listeners;
 		std::vector<Client*> _clients;
+		// BuildPollSet で決めた、各クライアントの fds 内の位置と数（_clients と同じ添字）
+		std::vector<std::size_t> _pollStart;
+		std::vector<std::size_t> _pollCount;
 };
 
 #endif

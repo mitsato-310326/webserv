@@ -1,11 +1,12 @@
 #include "Client.hpp"
 
+#include "Cgi.hpp"
 #include "ListenSocket.hpp"
 #include "RequestHandler.hpp"
 #include "ResponseHelpers.hpp"
 #include "ServerError.hpp"
+#include <exception>
 #include <iostream>
-#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -14,26 +15,59 @@ static const int IDLE_TIMEOUT_SECONDS = 3;
 
 Client::Client(const ListenSocket& listener)
 	: _sent(0), _state(Reading), _lastActivity(std::time(NULL)), _server(&listener.DefaultServer()),
-	  _fd(listener.AcceptConnection())
+	  _cgi(NULL), _fd(listener.AcceptConnection())
 {
 }
 
 Client::~Client()
 {
+	delete _cgi;
 	close(_fd);
 }
 
-bool Client::IsIdle(std::time_t now) const
+std::size_t Client::AppendPollFds(std::vector<pollfd>& fds) const
 {
-	return (std::difftime(now, _lastActivity) >= IDLE_TIMEOUT_SECONDS);
+	// CGI 実行中もソケットを読み取りで登録し、相手が切断したことに気づけるようにする。
+	const short socketEvents = _state == SendingThenClose ? POLLOUT : POLLIN;
+	pollfd socket = {_fd, socketEvents, 0};
+	fds.push_back(socket);
+	if (_state != RunningCgi)
+		return (1);
+	std::size_t added = 1;
+	if (_cgi->InputFd() >= 0)
+	{
+		pollfd input = {_cgi->InputFd(), POLLOUT, 0};
+		fds.push_back(input);
+		++added;
+	}
+	if (_cgi->OutputFd() >= 0)
+	{
+		pollfd output = {_cgi->OutputFd(), POLLIN, 0};
+		fds.push_back(output);
+		++added;
+	}
+	return (added);
 }
 
-short Client::PollEvents() const
+bool Client::CheckTimeout(std::time_t now)
 {
-	return (_state == Reading ? POLLIN : POLLOUT);
+	if (_state != RunningCgi)
+		return (std::difftime(now, _lastActivity) < IDLE_TIMEOUT_SECONDS);
+	if (_cgi->IsTimedOut(now))
+		FinishCgi(MakeErrorResponse(504, _server));
+	return (true);
 }
 
-bool Client::HandleEvents(short events)
+bool Client::HandleEvents(const pollfd* entries, std::size_t count)
+{
+	if (!HandleSocket(entries[0].revents))
+		return (false);
+	for (std::size_t i = 1; i < count && _state == RunningCgi; ++i)
+		HandleCgi(entries[i]);
+	return (true);
+}
+
+bool Client::HandleSocket(short events)
 {
 	if (events & (POLLERR | POLLNVAL))
 		throw ConnectionError("client socket unavailable");
@@ -43,12 +77,39 @@ bool Client::HandleEvents(short events)
 			if (events & POLLIN)
 				return (ReadRequest());
 			break;
+		case RunningCgi:
+			if (events & POLLIN)
+				return (WatchDisconnect());
+			break;
 		case SendingThenClose:
 			if (events & POLLOUT)
 				return (WriteResponse());
 			break;
 	}
 	return (!(events & POLLHUP));
+}
+
+// poll がそのパイプについて何か知らせたときだけ、1回だけ読み書きする。
+void Client::HandleCgi(const pollfd& entry)
+{
+	if (!entry.revents)
+		return;
+	if (entry.fd == _cgi->InputFd())
+		_cgi->OnWritable();
+	else if (entry.fd == _cgi->OutputFd())
+		_cgi->OnReadable();
+	if (_cgi->OutputFd() < 0)
+		FinishCgi(_cgi->BuildResponse());
+}
+
+// CGI の実行中に届いたデータは使わない（1接続1リクエスト）。0 バイトなら相手が切断した。
+bool Client::WatchDisconnect()
+{
+	char buf[RECEIVE_BUFFER_BYTES];
+	const ssize_t n = recv(_fd, buf, sizeof(buf), 0);
+	if (n < 0)
+		throw ConnectionError("recv failed");
+	return (n > 0);
 }
 
 bool Client::ReadRequest()
@@ -98,11 +159,40 @@ void Client::AppendData(const char* data, std::size_t len)
 			PrepareResponse(MakeErrorResponse(StatusForParseError(result.errorReason), _server));
 			return;
 		case Complete:
-			PrepareResponse(RequestHandler::Handle(_parser.GetRequest(), *_server));
+		{
+			const HandlerResult next = RequestHandler::Handle(_parser.GetRequest(), *_server);
+			if (next.kind == HandlerResult::RunCgi)
+				StartCgi(_parser.GetRequest(), next.scriptPath, next.interpreter);
+			else
+				PrepareResponse(next.response);
 			return;
+		}
 		case ParseLoad:
 			throw ConnectionError("parser returned an internal state");
 	}
+}
+
+void Client::StartCgi(const HttpRequests& request, const std::string& scriptPath, const std::string& interpreter)
+{
+	try
+	{
+		_cgi = new Cgi(request, scriptPath, interpreter);
+		_cgi->Start();
+		_state = RunningCgi;
+	}
+	catch (const std::exception& error)
+	{
+		std::clog << "cgi: " << error.what() << '\n';
+		FinishCgi(MakeErrorResponse(500, _server));
+	}
+}
+
+void Client::FinishCgi(const HttpResponse& response)
+{
+	delete _cgi;
+	_cgi = NULL;
+	_lastActivity = std::time(NULL);
+	PrepareResponse(response);
 }
 
 void Client::PrepareResponse(const HttpResponse& response)

@@ -31,6 +31,9 @@ int main(int argc, char** argv)
 		config.parse(configPath);
 		if (std::signal(SIGINT, RequestStop) == SIG_ERR)
 			throw ServerError("signal", errno);
+		// 終了した CGI のパイプに書いても、サーバーが SIGPIPE で落ちないようにする。
+		if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR)
+			throw ServerError("signal", errno);
 		EventLoop server(config.getServers());
 		server.Run(stopRequested);
 	}

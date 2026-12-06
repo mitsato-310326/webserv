@@ -42,7 +42,8 @@ ListenSocket::ListenSocket(const ListenAddress& address) : _address(address), _f
 		const int enableReuseAddress = 1;
 		if (setsockopt(_fd, SOL_SOCKET, SO_REUSEADDR, &enableReuseAddress, sizeof(enableReuseAddress)) < 0)
 			throw ServerError(Describe(address, "setsockopt").c_str(), errno);
-		if (fcntl(_fd, F_SETFL, O_NONBLOCK) < 0)
+		// FD_CLOEXEC: CGI の子プロセスに待受ソケットを引き継がせない。
+		if (fcntl(_fd, F_SETFL, O_NONBLOCK) < 0 || fcntl(_fd, F_SETFD, FD_CLOEXEC) < 0)
 			throw ServerError(Describe(address, "fcntl").c_str(), errno);
 		if (bind(_fd, resolved->ai_addr, resolved->ai_addrlen) < 0)
 			throw ServerError(Describe(address, "bind").c_str(), errno);
@@ -91,7 +92,7 @@ int ListenSocket::AcceptConnection() const
 	int fd = accept(_fd, NULL, NULL);
 	if (fd < 0)
 		throw ConnectionError("accept failed");
-	if (fcntl(fd, F_SETFL, O_NONBLOCK) < 0)
+	if (fcntl(fd, F_SETFL, O_NONBLOCK) < 0 || fcntl(fd, F_SETFD, FD_CLOEXEC) < 0)
 	{
 		close(fd);
 		throw ConnectionError("failed to set client socket non-blocking");
