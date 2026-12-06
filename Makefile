@@ -16,7 +16,9 @@ PARSER_SRC = src/HttpRequestsParser/ParseRequestLine.cpp \
 SRC = ${PARSER_SRC} src/Test/HttpRequestsTest.cpp src/Test/TestScript.cpp
 OBJS = ${SRC:.cpp=.o}
 SERVER_SRC = src/main.cpp src/server/ListenSocket.cpp src/server/EventLoop.cpp \
-             src/server/Client.cpp src/config_parser/ConfigParser.cpp ${PARSER_SRC}
+             src/server/Client.cpp src/config_parser/ConfigParser.cpp \
+             src/response/HttpResponse.cpp src/response/ResponseHelpers.cpp \
+             src/response/RequestHandler.cpp ${PARSER_SRC}
 SERVER_OBJS = ${SERVER_SRC:.cpp=.o}
 ALL_OBJS = $(sort ${OBJS} ${SERVER_OBJS})
 DEPS = ${ALL_OBJS:.o=.d}

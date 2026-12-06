@@ -1,6 +1,8 @@
 #include "Client.hpp"
 
 #include "ListenSocket.hpp"
+#include "RequestHandler.hpp"
+#include "ResponseHelpers.hpp"
 #include "ServerError.hpp"
 #include <iostream>
 #include <poll.h>
@@ -59,7 +61,7 @@ bool Client::ReadRequest()
 		case 0:
 			if (_buffer.empty())
 				return (false);
-			PrepareBadRequest();
+			PrepareResponse(MakeErrorResponse(400, NULL));
 			break;
 		default:
 			_lastActivity = std::time(NULL);
@@ -68,39 +70,43 @@ bool Client::ReadRequest()
 	return (true);
 }
 
-// CGI・静的配信の接続前は、完成した要求の受け渡しだけを記録する。
-static void HandleRequest(const HttpRequests& request)
+// パーサが返したエラーの理由を、返すステータス番号に置き換える。
+static int StatusForParseError(ParseErrorReason reason)
 {
-	std::clog << "[request complete] body: " << request.body.size() << " bytes\n";
+	switch (reason)
+	{
+		case BodyTooLarge:
+			return (413);
+		case UnsupportedTransferEncoding:
+			return (501);
+		default:
+			return (400);
+	}
 }
 
+// いまは1接続につき1リクエストを処理し、返事を送ったら切断する（Connection: close）。
 void Client::AppendData(const char* data, std::size_t len)
 {
 	_buffer.append(data, len);
-	do
+	const ParseResult result = _parser.RequestsParser(_buffer);
+	switch (result.status)
 	{
-		const ParseResult result = _parser.RequestsParser(_buffer);
-		switch (result.status)
-		{
-			case NeedMoreData:
-				return;
-			case ParseError:
-				PrepareBadRequest();
-				return;
-			case Complete:
-				HandleRequest(_parser.GetRequest());
-				_buffer.erase(0, result.consumed);
-				_parser = HttpRequestsParser();
-				break;
-			case ParseLoad:
-				throw ConnectionError("parser returned an internal state");
-		}
-	} while (!_buffer.empty());
+		case NeedMoreData:
+			return;
+		case ParseError:
+			PrepareResponse(MakeErrorResponse(StatusForParseError(result.errorReason), NULL));
+			return;
+		case Complete:
+			PrepareResponse(RequestHandler::Handle(_parser.GetRequest()));
+			return;
+		case ParseLoad:
+			throw ConnectionError("parser returned an internal state");
+	}
 }
 
-void Client::PrepareBadRequest()
+void Client::PrepareResponse(const HttpResponse& response)
 {
-	_response = "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+	_response = response.Serialize();
 	_sent = 0;
 	_state = SendingThenClose;
 }

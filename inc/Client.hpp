@@ -2,6 +2,7 @@
 # define CLIENT_HPP
 
 # include "HttpRequestsParser.hpp"
+# include "HttpResponse.hpp"
 # include <cstddef>
 # include <ctime>
 # include <string>
@@ -31,7 +32,7 @@ class Client
 		bool ReadRequest();
 		bool WriteResponse();
 		void AppendData(const char* data, std::size_t len);
-		void PrepareBadRequest();
+		void PrepareResponse(const HttpResponse& response);
 
 		std::string _buffer;
 		std::string _response;
