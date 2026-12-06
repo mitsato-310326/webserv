@@ -1,5 +1,5 @@
 #include "../inc/TestScript.hpp"
-#include "../inc/ConfigParser.hpp"
+#include "../inc/config_parser/ConfigParser.hpp"
 
 static bool ReadTestFile(std::string path, std::string &text)
 {

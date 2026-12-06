@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 #include <iomanip>
 
-#include "../inc/ConfigParser.hpp"
+#include "config_parser/ConfigParser.hpp"
 
 struct TestResult {
 	std::string filepath;

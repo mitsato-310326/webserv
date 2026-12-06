@@ -1,115 +1,112 @@
-#include "../inc/ConfigParser.hpp"
+#include "config_parser/ConfigParser.hpp"
 #include <cctype>
 #include <fstream>
 #include <sstream>
 
-namespace
+static std::string where(int lineNum)
 {
-	std::string where(int lineNum)
-	{
-		return "Line " + std::to_string(lineNum) + ": ";
-	}
+	return "Line " + std::to_string(lineNum) + ": ";
+}
 
-	std::string toLower(const std::string &str)
-	{
-		std::string result = str;
-		for (size_t i = 0; i < result.length(); i++)
-			result[i] = std::tolower(static_cast<unsigned char>(result[i]));
-		return result;
-	}
+static std::string toLower(const std::string &str)
+{
+	std::string result = str;
+	for (size_t i = 0; i < result.length(); i++)
+		result[i] = std::tolower(static_cast<unsigned char>(result[i]));
+	return result;
+}
 
-	bool isDigits(const std::string &str)
+static bool isDigits(const std::string &str)
+{
+	if (str.empty())
+		return false;
+	for (size_t i = 0; i < str.length(); i++)
 	{
-		if (str.empty())
+		if (!std::isdigit(static_cast<unsigned char>(str[i])))
 			return false;
-		for (size_t i = 0; i < str.length(); i++)
-		{
-			if (!std::isdigit(static_cast<unsigned char>(str[i])))
-				return false;
-		}
-		return true;
 	}
+	return true;
+}
 
-	long toDecimal(const std::string &digits)
-	{
-		long result = 0;
-		for (size_t i = 0; i < digits.length(); i++)
-			result = result * 10 + (digits[i] - '0');
-		return result;
-	}
+static long toDecimal(const std::string &digits)
+{
+	long result = 0;
+	for (size_t i = 0; i < digits.length(); i++)
+		result = result * 10 + (digits[i] - '0');
+	return result;
+}
 
-	long parseRangedNumber(const std::string &text, long min, long max, const std::string &label, int lineNum)
-	{
-		if (!isDigits(text))
-			throw ConfigParseException(where(lineNum) + "Invalid " + label + " '" + text + "'");
-		long value = text.length() > 9 ? max + 1 : toDecimal(text);
-		if (value < min || value > max)
-			throw ConfigParseException(where(lineNum) + label + " out of range (" + std::to_string(min) + "-"
-				+ std::to_string(max) + "): " + text);
+static long parseRangedNumber(const std::string &text, long min, long max, const std::string &label, int lineNum)
+{
+	if (!isDigits(text))
+		throw ConfigParseException(where(lineNum) + "Invalid " + label + " '" + text + "'");
+	long value = text.length() > 9 ? max + 1 : toDecimal(text);
+	if (value < min || value > max)
+		throw ConfigParseException(where(lineNum) + label + " out of range (" + std::to_string(min) + "-"
+			+ std::to_string(max) + "): " + text);
+	return value;
+}
+
+static size_t parseSize(const std::string &text, int lineNum)
+{
+	size_t digits = 0;
+	while (digits < text.length() && std::isdigit(static_cast<unsigned char>(text[digits])))
+		digits++;
+
+	if (digits == 0 || digits > 9)
+		throw ConfigParseException(where(lineNum) + "client_max_body_size must be a number with optional K/M/G unit, got '" + text + "'");
+
+	size_t value = static_cast<size_t>(toDecimal(text.substr(0, digits)));
+	if (digits == text.length())
 		return value;
-	}
 
-	size_t parseSize(const std::string &text, int lineNum)
-	{
-		size_t digits = 0;
-		while (digits < text.length() && std::isdigit(static_cast<unsigned char>(text[digits])))
-			digits++;
+	if (digits + 1 != text.length())
+		throw ConfigParseException(where(lineNum) + "Invalid client_max_body_size: '" + text + "'");
 
-		if (digits == 0 || digits > 9)
-			throw ConfigParseException(where(lineNum) + "client_max_body_size must be a number with optional K/M/G unit, got '" + text + "'");
+	char unit = text[digits];
+	if (unit == 'K')
+		return value * 1024;
+	if (unit == 'M')
+		return value * 1024 * 1024;
+	if (unit == 'G')
+		return value * 1024 * 1024 * 1024;
+	throw ConfigParseException(where(lineNum) + "Invalid client_max_body_size unit: '" + text + "'");
+}
 
-		size_t value = static_cast<size_t>(toDecimal(text.substr(0, digits)));
-		if (digits == text.length())
-			return value;
+static bool isValidHttpMethod(const std::string &method)
+{
+	return method == "GET" || method == "POST" || method == "PUT" || method == "DELETE"
+		|| method == "HEAD" || method == "OPTIONS" || method == "PATCH";
+}
 
-		if (digits + 1 != text.length())
-			throw ConfigParseException(where(lineNum) + "Invalid client_max_body_size: '" + text + "'");
+static std::string locationPath(const std::vector<std::string> &tokens, int lineNum)
+{
+	if (tokens.size() == 3)
+		return tokens[1];
+	if (tokens.size() == 4 && (tokens[1] == "=" || tokens[1] == "~" || tokens[1] == "~*" || tokens[1] == "^~"))
+		return tokens[2];
+	throw ConfigParseException(where(lineNum) + "Invalid location declaration");
+}
 
-		char unit = text[digits];
-		if (unit == 'K')
-			return value * 1024;
-		if (unit == 'M')
-			return value * 1024 * 1024;
-		if (unit == 'G')
-			return value * 1024 * 1024 * 1024;
-		throw ConfigParseException(where(lineNum) + "Invalid client_max_body_size unit: '" + text + "'");
-	}
+static std::string cgiExtension(const std::string &path, int lineNum)
+{
+	if (path.length() < 4 || path.compare(0, 2, "\\.") != 0 || path[path.length() - 1] != '$')
+		throw ConfigParseException(where(lineNum) + "cgi_path needs a location like '~ \\.ext$', got '" + path + "'");
+	return "." + path.substr(2, path.length() - 3);
+}
 
-	bool isValidHttpMethod(const std::string &method)
-	{
-		return method == "GET" || method == "POST" || method == "PUT" || method == "DELETE"
-			|| method == "HEAD" || method == "OPTIONS" || method == "PATCH";
-	}
+static void requireCount(const std::string &name, const std::vector<std::string> &values, size_t count, int lineNum)
+{
+	if (values.size() != count)
+		throw ConfigParseException(where(lineNum) + "Directive '" + name + "' expects "
+			+ std::to_string(count) + " value(s)");
+}
 
-	std::string locationPath(const std::vector<std::string> &tokens, int lineNum)
-	{
-		if (tokens.size() == 3)
-			return tokens[1];
-		if (tokens.size() == 4 && (tokens[1] == "=" || tokens[1] == "~" || tokens[1] == "~*" || tokens[1] == "^~"))
-			return tokens[2];
-		throw ConfigParseException(where(lineNum) + "Invalid location declaration");
-	}
-
-	std::string cgiExtension(const std::string &path, int lineNum)
-	{
-		if (path.length() < 4 || path.compare(0, 2, "\\.") != 0 || path[path.length() - 1] != '$')
-			throw ConfigParseException(where(lineNum) + "cgi_path needs a location like '~ \\.ext$', got '" + path + "'");
-		return "." + path.substr(2, path.length() - 3);
-	}
-
-	void requireCount(const std::string &name, const std::vector<std::string> &values, size_t count, int lineNum)
-	{
-		if (values.size() != count)
-			throw ConfigParseException(where(lineNum) + "Directive '" + name + "' expects "
-				+ std::to_string(count) + " value(s)");
-	}
-
-	void requireAtLeast(const std::string &name, const std::vector<std::string> &values, size_t count, int lineNum)
-	{
-		if (values.size() < count)
-			throw ConfigParseException(where(lineNum) + "Directive '" + name + "' expects at least "
-				+ std::to_string(count) + " value(s)");
-	}
+static void requireAtLeast(const std::string &name, const std::vector<std::string> &values, size_t count, int lineNum)
+{
+	if (values.size() < count)
+		throw ConfigParseException(where(lineNum) + "Directive '" + name + "' expects at least "
+			+ std::to_string(count) + " value(s)");
 }
 
 ConfigParser::ConfigParser()
@@ -198,7 +195,7 @@ void ConfigParser::parseListen(ServerConfig &server, const std::string &value, i
 
 	for (size_t i = 0; i < server.listens.size(); i++)
 	{
-		if (server.listens[i].host == host && server.listens[i].port == port)
+		if (server.listens[i].getHost() == host && server.listens[i].getPort() == port)
 			throw ConfigParseException(where(lineNum) + "Duplicate listen address '" + value + "'");
 	}
 	server.listens.push_back(ListenAddress(host, port));
