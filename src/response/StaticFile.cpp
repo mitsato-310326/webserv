@@ -1,6 +1,6 @@
 #include "StaticFile.hpp"
+#include "HttpError.hpp"
 #include "ResponseHelpers.hpp"
-#include "config_parser/ServerConfig.hpp"
 #include <algorithm>
 #include <cctype>
 #include <dirent.h>
@@ -9,7 +9,28 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-bool NormalizePath(const std::string& path, std::string& normalized)
+enum SegmentKind
+{
+	SegmentSkip,    // 空（"//"）や "."
+	SegmentParent,  // ".."
+	SegmentName
+};
+
+static SegmentKind ClassifySegment(const std::string& segment)
+{
+	if (segment.empty() || segment == ".")
+		return (SegmentSkip);
+	if (segment == "..")
+		return (SegmentParent);
+	return (SegmentName);
+}
+
+static bool EndsWith(const std::string& text, const std::string& suffix)
+{
+	return (text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0);
+}
+
+std::string NormalizePath(const std::string& path)
 {
 	std::vector<std::string> segments;
 	std::string::size_type start = 0;
@@ -19,40 +40,48 @@ bool NormalizePath(const std::string& path, std::string& normalized)
 		if (slash == std::string::npos)
 			slash = path.size();
 		const std::string segment = path.substr(start, slash - start);
-		if (segment == "..")
+		switch (ClassifySegment(segment))
 		{
-			if (segments.empty())
-				return (false);
-			segments.pop_back();
+			case SegmentSkip:
+				break;
+			case SegmentParent:
+				if (segments.empty())
+					throw HttpError(403);
+				segments.pop_back();
+				break;
+			case SegmentName:
+				segments.push_back(segment);
+				break;
 		}
-		else if (!segment.empty() && segment != ".")
-			segments.push_back(segment);
 		start = slash + 1;
 	}
-	normalized = "/";
+	std::string normalized = "/";
 	for (std::size_t i = 0; i < segments.size(); ++i)
 		normalized += segments[i] + (i + 1 < segments.size() ? "/" : "");
 	// フォルダを指す "/docs/" の末尾の / は残す（301 の判断に使う）
-	const bool trailingSlash = !path.empty() && path[path.size() - 1] == '/';
-	const bool endsWithDots = path.size() >= 2 && (path.compare(path.size() - 2, 2, "/.") == 0
-		|| (path.size() >= 3 && path.compare(path.size() - 3, 3, "/..") == 0));
-	if (!segments.empty() && (trailingSlash || endsWithDots))
+	if (!segments.empty() && (EndsWith(path, "/") || EndsWith(path, "/.") || EndsWith(path, "/..")))
 		normalized += "/";
-	return (true);
+	return (normalized);
+}
+
+PathKind ClassifyPath(const std::string& path)
+{
+	struct stat info;
+	if (stat(path.c_str(), &info) != 0)
+		return (PathMissing);
+	if (S_ISDIR(info.st_mode))
+		return (PathDirectory);
+	if (S_ISREG(info.st_mode))
+		return (PathFile);
+	return (PathOther);
 }
 
 // root の末尾の / と、パスの先頭の / が重ならないようにつなぐ。
 static std::string JoinPath(const std::string& root, const std::string& urlPath)
 {
-	if (!root.empty() && root[root.size() - 1] == '/')
+	if (EndsWith(root, "/"))
 		return (root.substr(0, root.size() - 1) + urlPath);
 	return (root + urlPath);
-}
-
-static bool IsReadableFile(const std::string& path)
-{
-	struct stat info;
-	return (stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) && access(path.c_str(), R_OK) == 0);
 }
 
 static std::string EscapeHtml(const std::string& text)
@@ -81,47 +110,59 @@ static std::string EncodeUrl(const std::string& text)
 	for (std::size_t i = 0; i < text.size(); ++i)
 	{
 		const unsigned char c = static_cast<unsigned char>(text[i]);
-		if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/')
-			encoded += static_cast<char>(c);
-		else
+		switch (c)
 		{
-			encoded += '%';
-			encoded += hex[c >> 4];
-			encoded += hex[c & 0x0F];
+			case '-': case '_': case '.': case '~': case '/':
+				encoded += static_cast<char>(c);
+				break;
+			default:
+				if (std::isalnum(c))
+					encoded += static_cast<char>(c);
+				else
+				{
+					encoded += '%';
+					encoded += hex[c >> 4];
+					encoded += hex[c & 0x0F];
+				}
 		}
 	}
 	return (encoded);
 }
 
-static HttpResponse ServeFile(const std::string& fullPath, const ServerConfig& server)
+static HttpResponse ServeFile(const std::string& fullPath)
 {
+	if (access(fullPath.c_str(), R_OK) != 0)
+		throw HttpError(403);
 	// 通常のファイルは poll を通さずに読んでよい（課題で明記されている）。
 	std::ifstream file(fullPath.c_str(), std::ios::in | std::ios::binary);
 	if (!file.is_open())
-		return (MakeErrorResponse(403, &server));
+		throw HttpError(403);
 	const std::string body((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 	if (file.bad())
-		return (MakeErrorResponse(500, &server));
+		throw HttpError(500);
 	HttpResponse response(200);
 	response.SetBody(body, MimeType(fullPath));
 	return (response);
 }
 
-static HttpResponse DirectoryListing(const std::string& urlPath, const std::string& fullPath,
-	const ServerConfig& server)
+static HttpResponse DirectoryListing(const std::string& urlPath, const std::string& fullPath)
 {
 	DIR* directory = opendir(fullPath.c_str());
 	if (directory == NULL)
-		return (MakeErrorResponse(403, &server));
+		throw HttpError(403);
 	std::vector<std::string> names;
 	for (dirent* entry = readdir(directory); entry != NULL; entry = readdir(directory))
 	{
 		const std::string name = entry->d_name;
-		if (name == "." || name == "..")
-			continue;
-		struct stat info;
-		const bool isDirectory = stat((fullPath + name).c_str(), &info) == 0 && S_ISDIR(info.st_mode);
-		names.push_back(isDirectory ? name + "/" : name);
+		switch (ClassifySegment(name))
+		{
+			case SegmentSkip:
+			case SegmentParent:
+				break;
+			case SegmentName:
+				names.push_back(ClassifyPath(fullPath + name) == PathDirectory ? name + "/" : name);
+				break;
+		}
 	}
 	closedir(directory);
 	std::sort(names.begin(), names.end());
@@ -139,11 +180,10 @@ static HttpResponse DirectoryListing(const std::string& urlPath, const std::stri
 	return (response);
 }
 
-static HttpResponse ServeDirectory(const StaticTarget& target, const std::string& fullPath,
-	const ServerConfig& server)
+static HttpResponse ServeDirectory(const StaticTarget& target, const std::string& fullPath)
 {
 	// "/docs" のように末尾の / がなければ、"/docs/" へ案内する（相対リンクを正しく効かせるため）。
-	if (target.urlPath[target.urlPath.size() - 1] != '/')
+	if (!EndsWith(target.urlPath, "/"))
 	{
 		HttpResponse response(301);
 		response.SetHeader("Location", EncodeUrl(target.urlPath) + "/");
@@ -152,23 +192,34 @@ static HttpResponse ServeDirectory(const StaticTarget& target, const std::string
 	for (std::size_t i = 0; i < target.indexFiles.size(); ++i)
 	{
 		const std::string candidate = fullPath + target.indexFiles[i];
-		if (IsReadableFile(candidate))
-			return (ServeFile(candidate, server));
+		switch (ClassifyPath(candidate))
+		{
+			case PathFile:
+				return (ServeFile(candidate));
+			case PathMissing:
+			case PathDirectory:
+			case PathOther:
+				break;
+		}
 	}
-	if (target.autoindex)
-		return (DirectoryListing(target.urlPath, fullPath, server));
-	return (MakeErrorResponse(403, &server));
+	if (!target.autoindex)
+		throw HttpError(403);
+	return (DirectoryListing(target.urlPath, fullPath));
 }
 
-HttpResponse ServeGet(const StaticTarget& target, const ServerConfig& server)
+HttpResponse ServeGet(const StaticTarget& target)
 {
 	const std::string fullPath = JoinPath(target.root, target.urlPath);
-	struct stat info;
-	if (stat(fullPath.c_str(), &info) != 0)
-		return (MakeErrorResponse(404, &server));
-	if (S_ISDIR(info.st_mode))
-		return (ServeDirectory(target, fullPath, server));
-	if (!S_ISREG(info.st_mode) || access(fullPath.c_str(), R_OK) != 0)
-		return (MakeErrorResponse(403, &server));
-	return (ServeFile(fullPath, server));
+	switch (ClassifyPath(fullPath))
+	{
+		case PathMissing:
+			throw HttpError(404);
+		case PathDirectory:
+			return (ServeDirectory(target, fullPath));
+		case PathFile:
+			return (ServeFile(fullPath));
+		case PathOther:
+			break;
+	}
+	throw HttpError(403);
 }

@@ -1,9 +1,9 @@
 #include "RequestHandler.hpp"
+#include "HttpError.hpp"
 #include "ResponseHelpers.hpp"
 #include "StaticFile.hpp"
 #include "config_parser/ServerConfig.hpp"
 #include <set>
-#include <sys/stat.h>
 
 static const unsigned int SUPPORTED_MAJOR_VERSION = 1;
 
@@ -121,9 +121,23 @@ static std::string JoinMethods(const std::set<std::string>& methods)
 	return (joined);
 }
 
-static bool IsImplementedMethod(const std::string& method)
+enum Method
 {
-	return (method == "GET" || method == "POST" || method == "DELETE");
+	MethodGet,
+	MethodPost,
+	MethodDelete,
+	MethodOther  // 文法は正しいが実装していないメソッド（PUT など）
+};
+
+static Method ParseMethod(const std::string& method)
+{
+	if (method == "GET")
+		return (MethodGet);
+	if (method == "POST")
+		return (MethodPost);
+	if (method == "DELETE")
+		return (MethodDelete);
+	return (MethodOther);
 }
 
 static HandlerResult Redirect(const LocationConfig& location)
@@ -133,17 +147,34 @@ static HandlerResult Redirect(const LocationConfig& location)
 	return (Respond(response));
 }
 
+static void CheckMethodAllowed(const std::string& method, const LocationConfig* location)
+{
+	const std::set<std::string> allowed = AllowedMethodsFor(location);
+	if (!allowed.count(method))
+		throw HttpError(405, "Allow", JoinMethods(allowed));
+}
+
+static void CheckBodySize(const HttpRequests& request, const ServerConfig& server, const LocationConfig* location)
+{
+	if (request.body.size() > MaxBodySizeFor(server, location))
+		throw HttpError(413);
+}
+
 static HandlerResult RunCgi(const std::string& path, const ServerConfig& server,
 	const LocationConfig& cgiLocation, const LocationConfig* prefixLocation)
 {
 	const LocationConfig* rootSource = cgiLocation.getRoot().empty() ? prefixLocation : &cgiLocation;
 	const std::string scriptPath = RootFor(server, rootSource) + path;
-	struct stat info;
-	if (stat(scriptPath.c_str(), &info) != 0)
-		return (Respond(MakeErrorResponse(404, &server)));
-	if (!S_ISREG(info.st_mode))
-		return (Respond(MakeErrorResponse(403, &server)));
-
+	switch (ClassifyPath(scriptPath))
+	{
+		case PathMissing:
+			throw HttpError(404);
+		case PathDirectory:
+		case PathOther:
+			throw HttpError(403);
+		case PathFile:
+			break;
+	}
 	HandlerResult result;
 	result.kind = HandlerResult::RunCgi;
 	result.scriptPath = scriptPath;
@@ -168,7 +199,7 @@ static HandlerResult Get(const std::string& path, const ServerConfig& server, co
 	target.root = RootFor(server, location);
 	target.indexFiles = IndexFilesFor(server, location);
 	target.autoindex = location && location->getAutoindex();
-	return (Respond(ServeGet(target, server)));
+	return (Respond(ServeGet(target)));
 }
 
 // POST・DELETE を実装するまでの仮の返事。
@@ -183,36 +214,48 @@ static HandlerResult Placeholder(const HttpRequests& request, const ServerConfig
 	return (Respond(response));
 }
 
-HandlerResult RequestHandler::Handle(const HttpRequests& request, const ServerConfig& server)
+// 次にすることを決める。エラーと決まった時点で HttpError を投げる。
+static HandlerResult Decide(const HttpRequests& request, const ServerConfig& server)
 {
 	if (request.versionMajor != SUPPORTED_MAJOR_VERSION)
-		return (Respond(MakeErrorResponse(505, &server)));
+		throw HttpError(505);
 
-	// "." と ".." を整理したパスを、以後の判断すべてに使う。root の外に出るなら断る。
-	std::string path;
-	if (!NormalizePath(request.path, path))
-		return (Respond(MakeErrorResponse(403, &server)));
-
+	// "." と ".." を整理したパスを、以後の判断すべてに使う。
+	const std::string path = NormalizePath(request.path);
 	const LocationConfig* location = MatchLocation(server, path);
 	if (location && location->getRedirectCode() != 0)
 		return (Redirect(*location));
-
-	const std::set<std::string> allowed = AllowedMethodsFor(location);
-	if (!allowed.count(request.method))
-	{
-		HttpResponse response = MakeErrorResponse(405, &server);
-		response.SetHeader("Allow", JoinMethods(allowed));
-		return (Respond(response));
-	}
-	if (!IsImplementedMethod(request.method))
-		return (Respond(MakeErrorResponse(501, &server)));
-	if (request.body.size() > MaxBodySizeFor(server, location))
-		return (Respond(MakeErrorResponse(413, &server)));
+	CheckMethodAllowed(request.method, location);
+	CheckBodySize(request, server, location);
 
 	const LocationConfig* cgiLocation = MatchCgiLocation(server, path);
 	if (cgiLocation)
 		return (RunCgi(path, server, *cgiLocation, location));
-	if (request.method == "GET")
-		return (Get(path, server, location));
-	return (Placeholder(request, server, location));
+
+	switch (ParseMethod(request.method))
+	{
+		case MethodGet:
+			return (Get(path, server, location));
+		case MethodPost:
+		case MethodDelete:
+			return (Placeholder(request, server, location));
+		case MethodOther:
+			break;
+	}
+	throw HttpError(501);
+}
+
+HandlerResult RequestHandler::Handle(const HttpRequests& request, const ServerConfig& server)
+{
+	try
+	{
+		return (Decide(request, server));
+	}
+	catch (const HttpError& error)
+	{
+		HttpResponse response = MakeErrorResponse(error.Status(), &server);
+		for (std::size_t i = 0; i < error.Headers().size(); ++i)
+			response.SetHeader(error.Headers()[i].name, error.Headers()[i].value);
+		return (Respond(response));
+	}
 }

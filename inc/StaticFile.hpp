@@ -5,12 +5,10 @@
 # include <string>
 # include <vector>
 
-class ServerConfig;
-
 // GET で静的ファイルを返すための材料。location と server の設定から RequestHandler が決める。
 struct StaticTarget
 {
-	std::string urlPath;                  // デコード済みのパス（request.path）
+	std::string urlPath;                  // "." と ".." を整理済みのパス
 	std::string root;                     // 使う root
 	std::vector<std::string> indexFiles;  // フォルダのときに前から順に探すファイル名
 	bool autoindex;                       // index がないとき一覧を出すか
@@ -18,9 +16,21 @@ struct StaticTarget
 	StaticTarget() : autoindex(false) {}
 };
 
-// "." と ".." を整理したパスを作る。root の外に出るなら false。
-bool NormalizePath(const std::string& path, std::string& normalized);
+enum PathKind
+{
+	PathMissing,
+	PathDirectory,
+	PathFile,
+	PathOther  // デバイスやソケットなど、配らないもの
+};
 
-HttpResponse ServeGet(const StaticTarget& target, const ServerConfig& server);
+// stat() でディスク上の種類を調べる。
+PathKind ClassifyPath(const std::string& path);
+
+// "." と ".." を整理したパスを返す。root の外に出るなら HttpError(403) を投げる。
+std::string NormalizePath(const std::string& path);
+
+// 返せないときは HttpError（404・403・500）を投げる。
+HttpResponse ServeGet(const StaticTarget& target);
 
 #endif
