@@ -1,5 +1,6 @@
 #include "RequestHandler.hpp"
 #include "ResponseHelpers.hpp"
+#include "StaticFile.hpp"
 #include "config_parser/ServerConfig.hpp"
 #include <set>
 #include <sys/stat.h>
@@ -132,11 +133,11 @@ static HandlerResult Redirect(const LocationConfig& location)
 	return (Respond(response));
 }
 
-static HandlerResult RunCgi(const HttpRequests& request, const ServerConfig& server,
+static HandlerResult RunCgi(const std::string& path, const ServerConfig& server,
 	const LocationConfig& cgiLocation, const LocationConfig* prefixLocation)
 {
 	const LocationConfig* rootSource = cgiLocation.getRoot().empty() ? prefixLocation : &cgiLocation;
-	const std::string scriptPath = RootFor(server, rootSource) + request.path;
+	const std::string scriptPath = RootFor(server, rootSource) + path;
 	struct stat info;
 	if (stat(scriptPath.c_str(), &info) != 0)
 		return (Respond(MakeErrorResponse(404, &server)));
@@ -146,11 +147,31 @@ static HandlerResult RunCgi(const HttpRequests& request, const ServerConfig& ser
 	HandlerResult result;
 	result.kind = HandlerResult::RunCgi;
 	result.scriptPath = scriptPath;
-	result.interpreter = cgiLocation.getCgiInterpreters().find(Extension(request.path))->second;
+	result.interpreter = cgiLocation.getCgiInterpreters().find(Extension(path))->second;
 	return (result);
 }
 
-// 静的ファイル・POST・DELETE を実装するまでの仮の返事。
+// index は location → server の順に、どちらにもなければ index.html を探す。
+static std::vector<std::string> IndexFilesFor(const ServerConfig& server, const LocationConfig* location)
+{
+	if (location && !location->getIndexFiles().empty())
+		return (location->getIndexFiles());
+	if (!server.getIndexFiles().empty())
+		return (server.getIndexFiles());
+	return (std::vector<std::string>(1, "index.html"));
+}
+
+static HandlerResult Get(const std::string& path, const ServerConfig& server, const LocationConfig* location)
+{
+	StaticTarget target;
+	target.urlPath = path;
+	target.root = RootFor(server, location);
+	target.indexFiles = IndexFilesFor(server, location);
+	target.autoindex = location && location->getAutoindex();
+	return (Respond(ServeGet(target, server)));
+}
+
+// POST・DELETE を実装するまでの仮の返事。
 static HandlerResult Placeholder(const HttpRequests& request, const ServerConfig& server,
 	const LocationConfig* location)
 {
@@ -167,7 +188,12 @@ HandlerResult RequestHandler::Handle(const HttpRequests& request, const ServerCo
 	if (request.versionMajor != SUPPORTED_MAJOR_VERSION)
 		return (Respond(MakeErrorResponse(505, &server)));
 
-	const LocationConfig* location = MatchLocation(server, request.path);
+	// "." と ".." を整理したパスを、以後の判断すべてに使う。root の外に出るなら断る。
+	std::string path;
+	if (!NormalizePath(request.path, path))
+		return (Respond(MakeErrorResponse(403, &server)));
+
+	const LocationConfig* location = MatchLocation(server, path);
 	if (location && location->getRedirectCode() != 0)
 		return (Redirect(*location));
 
@@ -183,8 +209,10 @@ HandlerResult RequestHandler::Handle(const HttpRequests& request, const ServerCo
 	if (request.body.size() > MaxBodySizeFor(server, location))
 		return (Respond(MakeErrorResponse(413, &server)));
 
-	const LocationConfig* cgiLocation = MatchCgiLocation(server, request.path);
+	const LocationConfig* cgiLocation = MatchCgiLocation(server, path);
 	if (cgiLocation)
-		return (RunCgi(request, server, *cgiLocation, location));
+		return (RunCgi(path, server, *cgiLocation, location));
+	if (request.method == "GET")
+		return (Get(path, server, location));
 	return (Placeholder(request, server, location));
 }
