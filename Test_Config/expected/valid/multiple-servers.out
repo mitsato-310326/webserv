@@ -1,0 +1,29 @@
+=== ServerConfig dump (3 server(s)) ===
+server[0] {
+  listen          : 0.0.0.0:80
+  server_name     : "example.com"
+  root            : "/var/www/example"
+  index           : (none)
+  max_body_size   : 1048576
+  error_page      : (none)
+  locations (0)
+}
+server[1] {
+  listen          : 0.0.0.0:8080
+  server_name     : "api.example.com"
+  root            : "/var/www/api"
+  index           : (none)
+  max_body_size   : 1048576
+  error_page      : (none)
+  locations (0)
+}
+server[2] {
+  listen          : 0.0.0.0:443
+  server_name     : "secure.example.com"
+  root            : "/var/www/secure"
+  index           : (none)
+  max_body_size   : 1048576
+  error_page      : (none)
+  locations (0)
+}
+=== end of dump ===

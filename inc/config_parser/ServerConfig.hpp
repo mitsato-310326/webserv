@@ -7,12 +7,8 @@
 #include "ListenAddress.hpp"
 #include "LocationConfig.hpp"
 
-class ConfigParser;
-
 class ServerConfig
 {
-	friend class ConfigParser;
-
 	private:
 		std::vector<ListenAddress>      listens;
 		std::vector<std::string>        serverNames;
@@ -32,6 +28,20 @@ class ServerConfig
 		const std::string &getRoot() const { return root; }
 		const std::vector<std::string> &getIndexFiles() const { return indexFiles; }
 		const std::vector<LocationConfig> &getLocations() const { return locations; }
+
+		void addListen(const ListenAddress &address) { listens.push_back(address); }
+		void addServerNames(const std::vector<std::string> &names)
+		{
+			serverNames.insert(serverNames.end(), names.begin(), names.end());
+		}
+		void setErrorPage(int code, const std::string &page) { errorPages[code] = page; }
+		void setMaxBodySize(size_t size) { maxBodySize = size; }
+		void setRoot(const std::string &path) { root = path; }
+		void addIndexFiles(const std::vector<std::string> &files)
+		{
+			indexFiles.insert(indexFiles.end(), files.begin(), files.end());
+		}
+		void addLocation(const LocationConfig &location) { locations.push_back(location); }
 };
 
 #endif
