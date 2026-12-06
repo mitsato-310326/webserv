@@ -23,7 +23,7 @@ class LocationConfig
 
 	public:
 		explicit LocationConfig(const std::string &locationPath, const std::string &matchModifier = "")
-			: modifier(matchModifier), path(locationPath), autoindex(false), redirectCode(0), maxBodySize(1) {}
+			: modifier(matchModifier), path(locationPath), autoindex(false), redirectCode(0), maxBodySize(1048576) {}
 
 		const std::string &getModifier() const { return modifier; }
 		const std::string &getPath() const { return path; }
