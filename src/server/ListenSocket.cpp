@@ -59,6 +59,28 @@ ListenSocket::ListenSocket(const ListenAddress& address) : _address(address), _f
 	freeaddrinfo(resolved);
 }
 
+static const char* const IPV4_ANY = "0.0.0.0";
+
+void ListenSocket::AddServer(const ServerConfig* server)
+{
+	for (std::size_t i = 0; i < _servers.size(); ++i)
+	{
+		if (_servers[i] == server)
+			return;
+	}
+	_servers.push_back(server);
+}
+
+// 同じアドレスか、この窓口が 0.0.0.0 で同じポートの IPv4 アドレスなら、この窓口が受ける。
+bool ListenSocket::Serves(const ListenAddress& address) const
+{
+	if (address.getPort() != _address.getPort())
+		return (false);
+	if (address.getHost() == _address.getHost())
+		return (true);
+	return (_address.getHost() == IPV4_ANY && address.getHost().find(':') == std::string::npos);
+}
+
 ListenSocket::~ListenSocket()
 {
 	close(_fd);

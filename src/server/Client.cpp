@@ -13,7 +13,8 @@ static const std::size_t RECEIVE_BUFFER_BYTES = 4096;
 static const int IDLE_TIMEOUT_SECONDS = 3;
 
 Client::Client(const ListenSocket& listener)
-	: _sent(0), _state(Reading), _lastActivity(std::time(NULL)), _fd(listener.AcceptConnection())
+	: _sent(0), _state(Reading), _lastActivity(std::time(NULL)), _server(&listener.DefaultServer()),
+	  _fd(listener.AcceptConnection())
 {
 }
 
@@ -61,7 +62,7 @@ bool Client::ReadRequest()
 		case 0:
 			if (_buffer.empty())
 				return (false);
-			PrepareResponse(MakeErrorResponse(400, NULL));
+			PrepareResponse(MakeErrorResponse(400, _server));
 			break;
 		default:
 			_lastActivity = std::time(NULL);
@@ -94,10 +95,10 @@ void Client::AppendData(const char* data, std::size_t len)
 		case NeedMoreData:
 			return;
 		case ParseError:
-			PrepareResponse(MakeErrorResponse(StatusForParseError(result.errorReason), NULL));
+			PrepareResponse(MakeErrorResponse(StatusForParseError(result.errorReason), _server));
 			return;
 		case Complete:
-			PrepareResponse(RequestHandler::Handle(_parser.GetRequest()));
+			PrepareResponse(RequestHandler::Handle(_parser.GetRequest(), *_server));
 			return;
 		case ParseLoad:
 			throw ConnectionError("parser returned an internal state");

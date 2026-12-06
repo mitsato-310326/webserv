@@ -68,6 +68,25 @@ void EventLoop::OpenListeners()
 		_listeners.push_back(new ListenSocket(addresses[i]));
 		std::clog << "listening on " << addresses[i].getHost() << ':' << addresses[i].getPort() << '\n';
 	}
+	AssignServers();
+}
+
+// 各窓口に、その窓口で受ける listen を書いた server を、設定ファイルの順に割り当てる。
+// _servers は以後変更しないので、要素へのポインタは EventLoop が生きている間ずっと有効。
+void EventLoop::AssignServers()
+{
+	for (std::size_t s = 0; s < _servers.size(); ++s)
+	{
+		const std::vector<ListenAddress>& listens = _servers[s].getListens();
+		for (std::size_t a = 0; a < listens.size(); ++a)
+		{
+			for (std::size_t l = 0; l < _listeners.size(); ++l)
+			{
+				if (_listeners[l]->Serves(listens[a]))
+					_listeners[l]->AddServer(&_servers[s]);
+			}
+		}
+	}
 }
 
 EventLoop::~EventLoop()

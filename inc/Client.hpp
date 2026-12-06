@@ -8,6 +8,7 @@
 # include <string>
 
 class ListenSocket;
+class ServerConfig;
 
 class Client
 {
@@ -40,6 +41,7 @@ class Client
 		std::size_t _sent;
 		State _state;
 		std::time_t _lastActivity;
+		const ServerConfig* _server; // 受け付けた窓口の担当。EventLoop が持つ設定を指す
 		int _fd;
 };
 

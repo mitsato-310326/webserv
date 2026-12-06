@@ -1,5 +1,6 @@
 #include "RequestHandler.hpp"
 #include "ResponseHelpers.hpp"
+#include "config_parser/ServerConfig.hpp"
 
 static const unsigned int SUPPORTED_MAJOR_VERSION = 1;
 
@@ -20,15 +21,16 @@ static std::string EscapeHtml(const std::string& text)
 	return (escaped);
 }
 
-HttpResponse RequestHandler::Handle(const HttpRequests& request)
+HttpResponse RequestHandler::Handle(const HttpRequests& request, const ServerConfig& server)
 {
 	if (request.versionMajor != SUPPORTED_MAJOR_VERSION)
-		return (MakeErrorResponse(505, NULL));
+		return (MakeErrorResponse(505, &server));
 
-	// 仮の返事: 受け取ったメソッドとパスをそのまま見せる。
+	// 仮の返事: 受け取ったメソッドとパス、担当した server の root を見せる。
 	HttpResponse response(200);
 	response.SetBody("<!DOCTYPE html>\n<html>\n<body>\n<h1>webserv</h1>\n<p>"
-		+ EscapeHtml(request.method) + " " + EscapeHtml(request.path) + "</p>\n</body>\n</html>\n",
+		+ EscapeHtml(request.method) + " " + EscapeHtml(request.path) + "</p>\n<p>root: "
+		+ EscapeHtml(server.getRoot()) + "</p>\n</body>\n</html>\n",
 		"text/html");
 	return (response);
 }
