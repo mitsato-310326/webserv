@@ -1,5 +1,7 @@
 #include "../inc/ConfigParser.hpp"
 #include <cctype>
+#include <fstream>
+#include <sstream>
 
 namespace
 {
@@ -75,7 +77,8 @@ namespace
 
 	bool isValidHttpMethod(const std::string &method)
 	{
-		return method == "GET" || method == "POST" || method == "DELETE" || method == "PUT";
+		return method == "GET" || method == "POST" || method == "PUT" || method == "DELETE"
+			|| method == "HEAD" || method == "OPTIONS" || method == "PATCH";
 	}
 
 	std::string locationPath(const std::vector<std::string> &tokens, int lineNum)
@@ -189,19 +192,25 @@ void ConfigParser::parseListen(ServerConfig &server, const std::string &value, i
 		portText = value.substr(colon + 1);
 	}
 
-	if (!host.empty())
-		server.host = host;
-	server.port = static_cast<unsigned short>(parseRangedNumber(portText, 0, 65535, "port number", lineNum));
+	unsigned short port = static_cast<unsigned short>(parseRangedNumber(portText, 0, 65535, "port number", lineNum));
+	if (host.empty())
+		host = "0.0.0.0";
+
+	for (size_t i = 0; i < server.listens.size(); i++)
+	{
+		if (server.listens[i].host == host && server.listens[i].port == port)
+			throw ConfigParseException(where(lineNum) + "Duplicate listen address '" + value + "'");
+	}
+	server.listens.push_back(ListenAddress(host, port));
 }
 
-void ConfigParser::applyServerDirective(ServerConfig &server, bool &hasListen, const std::string &name,
+void ConfigParser::applyServerDirective(ServerConfig &server, const std::string &name,
 	const std::vector<std::string> &values, int lineNum)
 {
 	if (name == "listen")
 	{
 		requireCount(name, values, 1, lineNum);
 		parseListen(server, values[0], lineNum);
-		hasListen = true;
 	}
 	else if (name == "server_name")
 	{
@@ -303,7 +312,6 @@ void ConfigParser::parse(const std::string &filepath)
 	std::vector<ServerConfig> parsed;
 	ServerConfig server;
 	LocationConfig location("");
-	bool hasListen = false;
 	int depth = 0;
 	int lineNum = 0;
 	std::string line;
@@ -335,7 +343,7 @@ void ConfigParser::parse(const std::string &filepath)
 			}
 			else
 			{
-				if (!hasListen)
+				if (server.listens.empty())
 					throw ConfigParseException(where(lineNum) + "No 'listen' directive found in server block");
 				parsed.push_back(server);
 				depth = 0;
@@ -352,7 +360,6 @@ void ConfigParser::parse(const std::string &filepath)
 				if (tokens.size() != 2)
 					throw ConfigParseException(where(lineNum) + "Invalid server declaration");
 				server = ServerConfig();
-				hasListen = false;
 				depth = 1;
 			}
 			else if (first == "location")
@@ -377,7 +384,7 @@ void ConfigParser::parse(const std::string &filepath)
 			values.pop_back();
 
 		if (depth == 1)
-			applyServerDirective(server, hasListen, first, values, lineNum);
+			applyServerDirective(server, first, values, lineNum);
 		else
 			applyLocationDirective(location, first, values, lineNum);
 	}

@@ -1,15 +1,11 @@
 #ifndef CONFIGPARSER_HPP
 #define CONFIGPARSER_HPP
 
-#include <iostream>
-#include <fstream>
-#include <sstream>
+#include <exception>
 #include <string>
 #include <vector>
 #include <map>
 #include <set>
-#include <stdexcept>
-#include <cstddef>
 
 class LocationConfig
 {
@@ -43,13 +39,28 @@ class LocationConfig
 		const std::map<std::string, std::string> &getCgiInterpreters() const { return cgiInterpreters; }
 };
 
+class ListenAddress
+{
+	friend class ConfigParser;
+
+	private:
+		std::string     host;
+		unsigned short  port;
+
+	public:
+		ListenAddress(const std::string &addressHost, unsigned short addressPort)
+			: host(addressHost), port(addressPort) {}
+
+		const std::string &getHost() const { return host; }
+		unsigned short getPort() const { return port; }
+};
+
 class ServerConfig
 {
 	friend class ConfigParser;
 
 	private:
-		std::string                     host;
-		unsigned short                  port;
+		std::vector<ListenAddress>      listens;
 		std::vector<std::string>        serverNames;
 		std::map<int, std::string>      errorPages;
 		size_t                          maxBodySize;
@@ -58,10 +69,9 @@ class ServerConfig
 		std::vector<LocationConfig>     locations;
 
 	public:
-		ServerConfig() : host("0.0.0.0"), port(0), maxBodySize(1048576) {}
+		ServerConfig() : maxBodySize(1048576) {}
 
-		const std::string &getHost() const { return host; }
-		unsigned short getPort() const { return port; }
+		const std::vector<ListenAddress> &getListens() const { return listens; }
 		const std::vector<std::string> &getServerNames() const { return serverNames; }
 		const std::map<int, std::string> &getErrorPages() const { return errorPages; }
 		size_t getMaxBodySize() const { return maxBodySize; }
@@ -78,7 +88,7 @@ class ConfigParser
 		std::string trim(const std::string &str);
 		std::vector<std::string> tokenize(const std::string &line);
 		void validateLine(const std::vector<std::string> &tokens, int lineNum);
-		void applyServerDirective(ServerConfig &server, bool &hasListen, const std::string &name,
+		void applyServerDirective(ServerConfig &server, const std::string &name,
 			const std::vector<std::string> &values, int lineNum);
 		void applyLocationDirective(LocationConfig &location, const std::string &name,
 			const std::vector<std::string> &values, int lineNum);

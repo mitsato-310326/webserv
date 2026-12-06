@@ -1,9 +1,7 @@
 #include <iostream>
-#include <fstream>
 #include <vector>
 #include <string>
 #include <dirent.h>
-#include <cstring>
 #include <cstdlib>
 #include <sys/stat.h>
 #include <iomanip>
