@@ -1,0 +1,31 @@
+=== ServerConfig dump (1 server(s)) ===
+server[0] {
+  listen          : 0.0.0.0:80
+  server_name     : "old.example.com"
+  root            : ""
+  index           : (none)
+  max_body_size   : 1048576
+  error_page      : (none)
+  locations (2)
+    location "/" {
+      root            : ""
+      index           : (none)
+      allowed_methods : (none)
+      autoindex       : off
+      return          : code=301 target="https://new.example.com"
+      upload_store    : ""
+      max_body_size   : 0
+      cgi_path        : (none)
+    }
+    location "/old-path" {
+      root            : ""
+      index           : (none)
+      allowed_methods : (none)
+      autoindex       : off
+      return          : code=302 target="/new-path"
+      upload_store    : ""
+      max_body_size   : 0
+      cgi_path        : (none)
+    }
+}
+=== end of dump ===
