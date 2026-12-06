@@ -1,6 +1,7 @@
 #include "Client.hpp"
 
 #include "ListenSocket.hpp"
+#include "RequestHandler.hpp"
 #include "ResponseHelpers.hpp"
 #include "ServerError.hpp"
 #include <sys/socket.h>
@@ -126,13 +127,21 @@ void Client::OnParseResult(const ParseResult& result)
 	}
 }
 
-// リクエストが全部そろった。
-// どう返すかを決める部分（振り分け）は次の段階で入れるので、今は 501 を返す。
+// リクエストが全部そろった。返事を用意するか、CGI を始める。
 // いまは1接続につき1リクエストを処理し、返事を送ったら切断する（Connection: close）。
 void Client::OnRequestComplete(const HttpRequests& request)
 {
-	(void)request;
-	PrepareResponse(MakeErrorResponse(501, _server));
+	const HandlerResult next = RequestHandler::Handle(request, *_server);
+	switch (next.kind)
+	{
+		case HandlerResult::Respond:
+			PrepareResponse(next.response);
+			break;
+		case HandlerResult::RunCgi:
+			// CGI の実行は別の担当者が実装中（issue #8）。つながるまでは 501 を返す。
+			PrepareResponse(MakeErrorResponse(501, _server));
+			break;
+	}
 }
 
 void Client::PrepareResponse(const HttpResponse& response)
