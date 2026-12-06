@@ -1,21 +1,10 @@
 #include "HttpResponse.hpp"
-#include <cctype>
+#include "ResponseHelpers.hpp"
+#include <algorithm>
 #include <sstream>
 
 static const char* const CRLF = "\r\n";
 static const char* const HTTP_VERSION = "HTTP/1.1";
-
-static bool SameName(const std::string& a, const std::string& b)
-{
-	if (a.size() != b.size())
-		return (false);
-	for (std::size_t i = 0; i < a.size(); ++i)
-	{
-		if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-			return (false);
-	}
-	return (true);
-}
 
 // 1xx・204・304 は本文を持てないので Content-Length も付けない。
 static bool MayHaveBody(int status)
@@ -38,13 +27,11 @@ void HttpResponse::SetStatus(int status)
 
 void HttpResponse::SetHeader(const std::string& name, const std::string& value)
 {
-	for (std::size_t i = 0; i < _headers.size(); ++i)
+	const std::vector<HttpHeader>::iterator found = std::find_if(_headers.begin(), _headers.end(), HeaderNamed(name));
+	if (found != _headers.end())
 	{
-		if (SameName(_headers[i].name, name))
-		{
-			_headers[i].value = value;
-			return;
-		}
+		found->value = value;
+		return;
 	}
 	HttpHeader header;
 	header.name = name;
@@ -70,9 +57,9 @@ std::string HttpResponse::Serialize() const
 	for (std::size_t i = 0; i < _headers.size(); ++i)
 	{
 		// 自動で付けるヘッダーは、手で設定されていても二重にしない。
-		if (SameName(_headers[i].name, "Content-Length") || SameName(_headers[i].name, "Connection"))
+		if (EqualsIgnoreCase(_headers[i].name, "Content-Length") || EqualsIgnoreCase(_headers[i].name, "Connection"))
 			continue;
-		if (!MayHaveBody(_status) && SameName(_headers[i].name, "Content-Type"))
+		if (!MayHaveBody(_status) && EqualsIgnoreCase(_headers[i].name, "Content-Type"))
 			continue;
 		out << _headers[i].name << ": " << _headers[i].value << CRLF;
 	}

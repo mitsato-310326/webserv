@@ -1,5 +1,6 @@
 #include "ResponseHelpers.hpp"
 #include "config_parser/ServerConfig.hpp"
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <iterator>
@@ -41,27 +42,73 @@ HttpResponse MakeErrorResponse(int status, const ServerConfig* server)
 	return (response);
 }
 
+static char ToLowerChar(char c)
+{
+	return (static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+}
+
+static bool SameCharIgnoreCase(char a, char b)
+{
+	return (ToLowerChar(a) == ToLowerChar(b));
+}
+
+bool EqualsIgnoreCase(const std::string& a, const std::string& b)
+{
+	return (a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), SameCharIgnoreCase));
+}
+
+static std::map<std::string, std::string> BuildMimeTypes()
+{
+	std::map<std::string, std::string> types;
+	types["html"] = "text/html";
+	types["htm"] = "text/html";
+	types["css"] = "text/css";
+	types["js"] = "text/javascript";
+	types["json"] = "application/json";
+	types["txt"] = "text/plain";
+	types["png"] = "image/png";
+	types["jpg"] = "image/jpeg";
+	types["jpeg"] = "image/jpeg";
+	types["gif"] = "image/gif";
+	types["svg"] = "image/svg+xml";
+	types["ico"] = "image/x-icon";
+	types["webp"] = "image/webp";
+	types["pdf"] = "application/pdf";
+	types["mp4"] = "video/mp4";
+	types["mp3"] = "audio/mpeg";
+	types["wav"] = "audio/wav";
+	types["zip"] = "application/zip";
+	return (types);
+}
+
 std::string MimeType(const std::string& path)
 {
-	static const char* const table[][2] = {
-		{"html", "text/html"}, {"htm", "text/html"}, {"css", "text/css"},
-		{"js", "text/javascript"}, {"json", "application/json"}, {"txt", "text/plain"},
-		{"png", "image/png"}, {"jpg", "image/jpeg"}, {"jpeg", "image/jpeg"},
-		{"gif", "image/gif"}, {"svg", "image/svg+xml"}, {"ico", "image/x-icon"},
-		{"webp", "image/webp"}, {"pdf", "application/pdf"}, {"mp4", "video/mp4"},
-		{"mp3", "audio/mpeg"}, {"wav", "audio/wav"}, {"zip", "application/zip"}
-	};
+	static const std::map<std::string, std::string> types = BuildMimeTypes();
+	static const std::string unknown = "application/octet-stream";
 	const std::string::size_type dot = path.rfind('.');
 	const std::string::size_type slash = path.rfind('/');
 	if (dot == std::string::npos || (slash != std::string::npos && dot < slash))
-		return ("application/octet-stream");
+		return (unknown);
 	std::string extension = path.substr(dot + 1);
-	for (std::size_t i = 0; i < extension.size(); ++i)
-		extension[i] = std::tolower(static_cast<unsigned char>(extension[i]));
-	for (std::size_t i = 0; i < sizeof(table) / sizeof(table[0]); ++i)
+	std::transform(extension.begin(), extension.end(), extension.begin(), ToLowerChar);
+	const std::map<std::string, std::string>::const_iterator found = types.find(extension);
+	return (found == types.end() ? unknown : found->second);
+}
+
+std::string EscapeHtml(const std::string& text)
+{
+	std::string escaped;
+	for (std::string::const_iterator it = text.begin(); it != text.end(); ++it)
 	{
-		if (extension == table[i][0])
-			return (table[i][1]);
+		switch (*it)
+		{
+			case '&': escaped += "&amp;"; break;
+			case '<': escaped += "&lt;"; break;
+			case '>': escaped += "&gt;"; break;
+			case '"': escaped += "&quot;"; break;
+			case '\'': escaped += "&#39;"; break;
+			default: escaped += *it;
+		}
 	}
-	return ("application/octet-stream");
+	return (escaped);
 }

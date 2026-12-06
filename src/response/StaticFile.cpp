@@ -5,7 +5,9 @@
 #include <cctype>
 #include <dirent.h>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
+#include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -33,13 +35,10 @@ static bool EndsWith(const std::string& text, const std::string& suffix)
 std::string NormalizePath(const std::string& path)
 {
 	std::vector<std::string> segments;
-	std::string::size_type start = 0;
-	while (start <= path.size())
+	std::istringstream stream(path);
+	std::string segment;
+	while (std::getline(stream, segment, '/'))
 	{
-		std::string::size_type slash = path.find('/', start);
-		if (slash == std::string::npos)
-			slash = path.size();
-		const std::string segment = path.substr(start, slash - start);
 		switch (ClassifySegment(segment))
 		{
 			case SegmentSkip:
@@ -53,15 +52,16 @@ std::string NormalizePath(const std::string& path)
 				segments.push_back(segment);
 				break;
 		}
-		start = slash + 1;
 	}
-	std::string normalized = "/";
-	for (std::size_t i = 0; i < segments.size(); ++i)
-		normalized += segments[i] + (i + 1 < segments.size() ? "/" : "");
-	// フォルダを指す "/docs/" の末尾の / は残す（301 の判断に使う）
-	if (!segments.empty() && (EndsWith(path, "/") || EndsWith(path, "/.") || EndsWith(path, "/..")))
-		normalized += "/";
-	return (normalized);
+	std::ostringstream normalized;
+	normalized << '/';
+	std::copy(segments.begin(), segments.end(), std::ostream_iterator<std::string>(normalized, "/"));
+	std::string result = normalized.str();
+	// 最後の名前の後ろの / は、元のパスがフォルダを指していたときだけ残す（301 の判断に使う）
+	const bool pointsToDirectory = EndsWith(path, "/") || EndsWith(path, "/.") || EndsWith(path, "/..");
+	if (!segments.empty() && !pointsToDirectory)
+		result.erase(result.size() - 1);
+	return (result);
 }
 
 PathKind ClassifyPath(const std::string& path)
@@ -84,49 +84,25 @@ static std::string JoinPath(const std::string& root, const std::string& urlPath)
 	return (root + urlPath);
 }
 
-static std::string EscapeHtml(const std::string& text)
+static bool IsUrlSafe(unsigned char c)
 {
-	std::string escaped;
-	for (std::size_t i = 0; i < text.size(); ++i)
-	{
-		switch (text[i])
-		{
-			case '&': escaped += "&amp;"; break;
-			case '<': escaped += "&lt;"; break;
-			case '>': escaped += "&gt;"; break;
-			case '"': escaped += "&quot;"; break;
-			case '\'': escaped += "&#39;"; break;
-			default: escaped += text[i];
-		}
-	}
-	return (escaped);
+	return (std::isalnum(c) || std::string("-_.~/").find(static_cast<char>(c)) != std::string::npos);
 }
 
 // リンクの href に使えない文字（空白や # など）を %XX にする。
 static std::string EncodeUrl(const std::string& text)
 {
-	static const char hex[] = "0123456789ABCDEF";
-	std::string encoded;
-	for (std::size_t i = 0; i < text.size(); ++i)
+	std::ostringstream encoded;
+	encoded << std::hex << std::uppercase << std::setfill('0');
+	for (std::string::const_iterator it = text.begin(); it != text.end(); ++it)
 	{
-		const unsigned char c = static_cast<unsigned char>(text[i]);
-		switch (c)
-		{
-			case '-': case '_': case '.': case '~': case '/':
-				encoded += static_cast<char>(c);
-				break;
-			default:
-				if (std::isalnum(c))
-					encoded += static_cast<char>(c);
-				else
-				{
-					encoded += '%';
-					encoded += hex[c >> 4];
-					encoded += hex[c & 0x0F];
-				}
-		}
+		const unsigned char c = static_cast<unsigned char>(*it);
+		if (IsUrlSafe(c))
+			encoded << *it;
+		else
+			encoded << '%' << std::setw(2) << static_cast<int>(c);
 	}
-	return (encoded);
+	return (encoded.str());
 }
 
 static HttpResponse ServeFile(const std::string& fullPath)

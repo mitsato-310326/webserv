@@ -6,6 +6,8 @@
 #include <ctime>
 #include <exception>
 #include <memory>
+#include <set>
+#include <utility>
 #include <iostream>
 
 static const int POLL_TIMEOUT_MS = 1000;
@@ -27,20 +29,23 @@ static std::vector<ListenAddress> CollectListenAddresses(const std::vector<Serve
 		all.insert(all.end(), listens.begin(), listens.end());
 	}
 
-	std::vector<ListenAddress> unique;
-	for (std::size_t i = 0; i < all.size(); ++i)
+	std::set<unsigned short> wildcardPorts;
+	for (std::vector<ListenAddress>::const_iterator it = all.begin(); it != all.end(); ++it)
 	{
-		bool skip = false;
-		for (std::size_t j = 0; j < all.size() && !skip; ++j)
-		{
-			const bool samePort = all[j].getPort() == all[i].getPort();
-			skip = samePort && all[i].getHost() != IPV4_ANY && all[j].getHost() == IPV4_ANY
-				&& all[i].getHost().find(':') == std::string::npos;
-		}
-		for (std::size_t k = 0; k < unique.size() && !skip; ++k)
-			skip = unique[k].getHost() == all[i].getHost() && unique[k].getPort() == all[i].getPort();
-		if (!skip)
-			unique.push_back(all[i]);
+		if (it->getHost() == IPV4_ANY)
+			wildcardPorts.insert(it->getPort());
+	}
+
+	// 設定に書かれた順を保ったまま、重なるものを除く。
+	std::set<std::pair<std::string, unsigned short> > seen;
+	std::vector<ListenAddress> unique;
+	for (std::vector<ListenAddress>::const_iterator it = all.begin(); it != all.end(); ++it)
+	{
+		const bool isIpv4 = it->getHost().find(':') == std::string::npos;
+		if (isIpv4 && it->getHost() != IPV4_ANY && wildcardPorts.count(it->getPort()))
+			continue;
+		if (seen.insert(std::make_pair(it->getHost(), it->getPort())).second)
+			unique.push_back(*it);
 	}
 	return (unique);
 }

@@ -3,26 +3,10 @@
 #include "ResponseHelpers.hpp"
 #include "StaticFile.hpp"
 #include "config_parser/ServerConfig.hpp"
+#include <algorithm>
 #include <set>
 
 static const unsigned int SUPPORTED_MAJOR_VERSION = 1;
-
-static std::string EscapeHtml(const std::string& text)
-{
-	std::string escaped;
-	for (std::size_t i = 0; i < text.size(); ++i)
-	{
-		switch (text[i])
-		{
-			case '&': escaped += "&amp;"; break;
-			case '<': escaped += "&lt;"; break;
-			case '>': escaped += "&gt;"; break;
-			case '"': escaped += "&quot;"; break;
-			default: escaped += text[i];
-		}
-	}
-	return (escaped);
-}
 
 static HandlerResult Respond(const HttpResponse& response)
 {
@@ -72,19 +56,23 @@ static std::string Extension(const std::string& path)
 	return (path.substr(dot));
 }
 
-// 拡張子に対応する cgi_path を持つ location を探す。
+// std::find_if で、拡張子に対応する cgi_path を持つ location を探すための関数オブジェクト。
+struct HasCgiFor
+{
+	explicit HasCgiFor(const std::string& extension) : extension(extension) {}
+	bool operator()(const LocationConfig& location) const { return (location.getCgiInterpreters().count(extension) > 0); }
+	std::string extension;
+};
+
 static const LocationConfig* MatchCgiLocation(const ServerConfig& server, const std::string& path)
 {
 	const std::string extension = Extension(path);
 	if (extension.empty())
 		return (NULL);
 	const std::vector<LocationConfig>& locations = server.getLocations();
-	for (std::size_t i = 0; i < locations.size(); ++i)
-	{
-		if (locations[i].getCgiInterpreters().count(extension))
-			return (&locations[i]);
-	}
-	return (NULL);
+	const std::vector<LocationConfig>::const_iterator found
+		= std::find_if(locations.begin(), locations.end(), HasCgiFor(extension));
+	return (found == locations.end() ? NULL : &*found);
 }
 
 // root が設定されていなければ、配るものがないので 404。

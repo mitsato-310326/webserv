@@ -1,5 +1,6 @@
 #include "ListenSocket.hpp"
 #include "ServerError.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <netdb.h>
@@ -64,12 +65,8 @@ static const char* const IPV4_ANY = "0.0.0.0";
 
 void ListenSocket::AddServer(const ServerConfig* server)
 {
-	for (std::size_t i = 0; i < _servers.size(); ++i)
-	{
-		if (_servers[i] == server)
-			return;
-	}
-	_servers.push_back(server);
+	if (std::find(_servers.begin(), _servers.end(), server) == _servers.end())
+		_servers.push_back(server);
 }
 
 // 同じアドレスか、この窓口が 0.0.0.0 で同じポートの IPv4 アドレスなら、この窓口が受ける。

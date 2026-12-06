@@ -2,8 +2,9 @@
 // issue #8 の担当者が、inc/Cgi.hpp の形を保ったまま本実装に置き換える。
 #include "Cgi.hpp"
 #include "HttpError.hpp"
+#include "ResponseHelpers.hpp"
+#include <algorithm>
 #include "ServerError.hpp"
-#include <cctype>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
@@ -18,18 +19,9 @@ static const std::size_t READ_CHUNK_BYTES = 4096;
 
 static std::string HeaderValue(const HttpRequests& request, const std::string& name)
 {
-	for (std::size_t i = 0; i < request.headers.size(); ++i)
-	{
-		const std::string& current = request.headers[i].name;
-		if (current.size() != name.size())
-			continue;
-		bool same = true;
-		for (std::size_t c = 0; c < name.size() && same; ++c)
-			same = std::toupper(static_cast<unsigned char>(current[c])) == std::toupper(static_cast<unsigned char>(name[c]));
-		if (same)
-			return (request.headers[i].value);
-	}
-	return ("");
+	const std::vector<HttpHeader>::const_iterator found
+		= std::find_if(request.headers.begin(), request.headers.end(), HeaderNamed(name));
+	return (found == request.headers.end() ? "" : found->value);
 }
 
 static std::vector<std::string> BuildEnvironment(const HttpRequests& request, const std::string& scriptPath)
@@ -195,11 +187,12 @@ void Cgi::CloseOutput()
 // "Status: 404 Not Found" の先頭3桁を番号として読む。数字でない・範囲外なら 502。
 static int ParseStatus(const std::string& value)
 {
-	if (value.size() < 3 || !std::isdigit(static_cast<unsigned char>(value[0]))
-		|| !std::isdigit(static_cast<unsigned char>(value[1])) || !std::isdigit(static_cast<unsigned char>(value[2]))
+	const std::string code = value.substr(0, 3);
+	if (code.size() != 3 || code.find_first_not_of("0123456789") != std::string::npos
 		|| (value.size() > 3 && value[3] != ' '))
 		throw HttpError(502);
-	const int status = std::atoi(value.substr(0, 3).c_str());
+	int status = 0;
+	std::istringstream(code) >> status;
 	if (status < 100 || status > 599)
 		throw HttpError(502);
 	return (status);
