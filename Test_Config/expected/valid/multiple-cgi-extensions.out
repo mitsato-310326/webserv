@@ -7,36 +7,36 @@ server[0] {
   max_body_size   : 1048576
   error_page      : (none)
   locations (3)
-    location "\.php$" {
-      root            : ""
+    location ~ "\.php$" {
+      root            : "/var/www"
       index           : (none)
       allowed_methods : (none)
       autoindex       : off
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 0
+      max_body_size   : 1
       cgi_path        :
         .php -> "/usr/bin/php-cgi"
     }
-    location "\.py$" {
-      root            : ""
+    location ~ "\.py$" {
+      root            : "/var/www"
       index           : (none)
       allowed_methods : (none)
       autoindex       : off
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 0
+      max_body_size   : 1
       cgi_path        :
         .py -> "/usr/bin/python3"
     }
-    location "\.sh$" {
-      root            : ""
+    location ~ "\.sh$" {
+      root            : "/var/www"
       index           : (none)
       allowed_methods : (none)
       autoindex       : off
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 0
+      max_body_size   : 1
       cgi_path        :
         .sh -> "/bin/bash"
     }

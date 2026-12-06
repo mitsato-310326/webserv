@@ -8,13 +8,13 @@ server[0] {
   error_page      : (none)
   locations (1)
     location "/" {
-      root            : ""
+      root            : "/var/www"
       index           : (none)
       allowed_methods : "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"
       autoindex       : off
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 0
+      max_body_size   : 1
       cgi_path        : (none)
     }
 }

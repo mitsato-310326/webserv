@@ -8,7 +8,7 @@ server[0] {
   error_page      : (none)
   locations (1)
     location "/upload" {
-      root            : ""
+      root            : "/var/www"
       index           : (none)
       allowed_methods : "POST", "PUT"
       autoindex       : off

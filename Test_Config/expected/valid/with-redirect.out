@@ -14,7 +14,7 @@ server[0] {
       autoindex       : off
       return          : code=301 target="https://new.example.com"
       upload_store    : ""
-      max_body_size   : 0
+      max_body_size   : 1
       cgi_path        : (none)
     }
 }

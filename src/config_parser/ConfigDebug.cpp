@@ -37,7 +37,10 @@ static std::string toStr(size_t value)
 static void printLocation(const LocationConfig &loc, int depth, std::ostream &out)
 {
 	std::string ind = indentOf(depth);
-	out << ind << "location \"" << loc.getPath() << "\" {\n";
+	out << ind << "location ";
+	if (!loc.getModifier().empty())
+		out << loc.getModifier() << " ";
+	out << "\"" << loc.getPath() << "\" {\n";
 	out << ind << "  root            : \"" << loc.getRoot() << "\"\n";
 	out << ind << "  index           : " << joinStrings(loc.getIndexFiles()) << "\n";
 	out << ind << "  allowed_methods : " << joinSet(loc.getAllowedMethods()) << "\n";
