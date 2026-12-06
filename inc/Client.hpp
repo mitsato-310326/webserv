@@ -41,7 +41,8 @@ class Client
 		bool ReadRequest();
 		bool WatchDisconnect();
 		bool WriteResponse();
-		void AppendData(const char* data, std::size_t len);
+		void OnParseResult(const ParseResult& result);
+		void OnRequestComplete(const HttpRequests& request);
 		void StartCgi(const HttpRequests& request, const std::string& scriptPath, const std::string& interpreter);
 		void FinishCgi(const HttpResponse& response);
 		void PrepareResponse(const HttpResponse& response);

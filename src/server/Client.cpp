@@ -137,6 +137,7 @@ bool Client::WatchDisconnect()
 	return (n > 0);
 }
 
+// 受け取った分をためて、パーサーにかける。
 bool Client::ReadRequest()
 {
 	char buf[RECEIVE_BUFFER_BYTES];
@@ -152,7 +153,8 @@ bool Client::ReadRequest()
 			break;
 		default:
 			_lastActivity = std::time(NULL);
-			AppendData(buf, n);
+			_buffer.append(buf, n);
+			OnParseResult(_parser.RequestsParser(_buffer));
 	}
 	return (true);
 }
@@ -171,11 +173,9 @@ static int StatusForParseError(ParseErrorReason reason)
 	}
 }
 
-// いまは1接続につき1リクエストを処理し、返事を送ったら切断する（Connection: close）。
-void Client::AppendData(const char* data, std::size_t len)
+// パーサーの答えで次を決める。まだ途中なら待ち、壊れていればエラーを返し、そろったら処理に渡す。
+void Client::OnParseResult(const ParseResult& result)
 {
-	_buffer.append(data, len);
-	const ParseResult result = _parser.RequestsParser(_buffer);
 	switch (result.status)
 	{
 		case NeedMoreData:
@@ -184,16 +184,26 @@ void Client::AppendData(const char* data, std::size_t len)
 			PrepareResponse(MakeErrorResponse(StatusForParseError(result.errorReason), _server));
 			return;
 		case Complete:
-		{
-			const HandlerResult next = RequestHandler::Handle(_parser.GetRequest(), *_server);
-			if (next.kind == HandlerResult::RunCgi)
-				StartCgi(_parser.GetRequest(), next.scriptPath, next.interpreter);
-			else
-				PrepareResponse(next.response);
+			OnRequestComplete(_parser.GetRequest());
 			return;
-		}
 		case ParseLoad:
 			throw ConnectionError("parser returned an internal state");
+	}
+}
+
+// リクエストが全部そろった。返事を用意するか、CGI を始める。
+// いまは1接続につき1リクエストを処理し、返事を送ったら切断する（Connection: close）。
+void Client::OnRequestComplete(const HttpRequests& request)
+{
+	const HandlerResult next = RequestHandler::Handle(request, *_server);
+	switch (next.kind)
+	{
+		case HandlerResult::Respond:
+			PrepareResponse(next.response);
+			break;
+		case HandlerResult::RunCgi:
+			StartCgi(request, next.scriptPath, next.interpreter);
+			break;
 	}
 }
 

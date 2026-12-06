@@ -1,5 +1,6 @@
 #include "RequestHandler.hpp"
 #include "HttpError.hpp"
+#include "Methods.hpp"
 #include "ResponseHelpers.hpp"
 #include "StaticFile.hpp"
 #include "config_parser/ServerConfig.hpp"
@@ -73,17 +74,6 @@ static const LocationConfig* MatchCgiLocation(const ServerConfig& server, const 
 	const std::vector<LocationConfig>::const_iterator found
 		= std::find_if(locations.begin(), locations.end(), HasCgiFor(extension));
 	return (found == locations.end() ? NULL : &*found);
-}
-
-// root が設定されていなければ、配るものがないので 404。
-// （空のまま "/index.html" とつなぐと、パソコンのルート "/" から配ってしまうため）
-static const std::string& RootFor(const ServerConfig& server, const LocationConfig* location)
-{
-	if (location && !location->getRoot().empty())
-		return (location->getRoot());
-	if (server.getRoot().empty())
-		throw HttpError(404);
-	return (server.getRoot());
 }
 
 static std::size_t MaxBodySizeFor(const ServerConfig& server, const LocationConfig* location)
@@ -174,39 +164,6 @@ static HandlerResult RunCgi(const std::string& path, const ServerConfig& server,
 	return (result);
 }
 
-// index は location → server の順に、どちらにもなければ index.html を探す。
-static std::vector<std::string> IndexFilesFor(const ServerConfig& server, const LocationConfig* location)
-{
-	if (location && !location->getIndexFiles().empty())
-		return (location->getIndexFiles());
-	if (!server.getIndexFiles().empty())
-		return (server.getIndexFiles());
-	return (std::vector<std::string>(1, "index.html"));
-}
-
-static HandlerResult Get(const std::string& path, const ServerConfig& server, const LocationConfig* location)
-{
-	StaticTarget target;
-	target.urlPath = path;
-	target.root = RootFor(server, location);
-	target.indexFiles = IndexFilesFor(server, location);
-	target.autoindex = location && location->getAutoindex();
-	return (Respond(ServeGet(target)));
-}
-
-// POST・DELETE を実装するまでの仮の返事。
-static HandlerResult Placeholder(const HttpRequests& request, const ServerConfig& server,
-	const LocationConfig* location)
-{
-	HttpResponse response(200);
-	response.SetBody("<!DOCTYPE html>\n<html>\n<body>\n<h1>webserv</h1>\n<p>"
-		+ EscapeHtml(request.method) + " " + EscapeHtml(request.path) + "</p>\n<p>location: "
-		+ EscapeHtml(location ? location->getPath() : "(none)") + "</p>\n<p>root: "
-		+ EscapeHtml(location && !location->getRoot().empty() ? location->getRoot() : server.getRoot())
-		+ "</p>\n</body>\n</html>\n", "text/html");
-	return (Respond(response));
-}
-
 // 次にすることを決める。エラーと決まった時点で HttpError を投げる。
 static HandlerResult Decide(const HttpRequests& request, const ServerConfig& server)
 {
@@ -225,13 +182,16 @@ static HandlerResult Decide(const HttpRequests& request, const ServerConfig& ser
 	if (cgiLocation)
 		return (RunCgi(path, server, *cgiLocation, location));
 
+	// ここから先はメソッドごとの処理（src/methods/）。
+	const RequestContext context = {request, path, server, location};
 	switch (ParseMethod(request.method))
 	{
 		case MethodGet:
-			return (Get(path, server, location));
+			return (Respond(HandleGet(context)));
 		case MethodPost:
+			return (Respond(HandlePost(context)));
 		case MethodDelete:
-			return (Placeholder(request, server, location));
+			return (Respond(HandleDelete(context)));
 		case MethodOther:
 			break;
 	}

@@ -4,6 +4,7 @@
 # include "HttpResponse.hpp"
 # include <string>
 
+class LocationConfig;
 class ServerConfig;
 
 // 設定の error_page があればそのファイルを、なければ自前の HTML を本文にする。
@@ -12,6 +13,9 @@ HttpResponse MakeErrorResponse(int status, const ServerConfig* server);
 
 // 拡張子から Content-Type を決める。わからなければ application/octet-stream。
 std::string MimeType(const std::string& path);
+
+// location の root、なければ server の root。どちらもなければ HttpError(404)。
+const std::string& RootFor(const ServerConfig& server, const LocationConfig* location);
 
 // 大文字小文字を区別せずに比べる（ヘッダー名用）。
 bool EqualsIgnoreCase(const std::string& a, const std::string& b);
