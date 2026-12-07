@@ -24,14 +24,9 @@ std::vector<std::string> CreateEnvp(const HttpRequests &request,
 		length << "CONTENT_LENGTH=" << request.body.size();
 		environment.push_back(length.str());
 	}
-	for (std::size_t i = 0; i < request.headers.size(); ++i)
-	{
-		if (toUpper(request.headers[i].name) == "CONTENT-TYPE")
-		{
-			environment.push_back("CONTENT_TYPE=" + request.headers[i].value);
-			break;
-		}
-	}
+	const std::string contentType = SearchInHeader(request.headers, "Content-Type");
+	if (!contentType.empty())
+		environment.push_back("CONTENT_TYPE=" + contentType);
 
 	std::ostringstream protocol;
 	protocol.imbue(std::locale::classic());

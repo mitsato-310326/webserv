@@ -94,3 +94,14 @@ std::string toUpper(const std::string &text)
 	}
     return (uppercase);
 }
+
+std::string SearchInHeader(const std::vector<HttpHeader>& headers, const std::string& key)
+{
+    const std::string name = toUpper(key);
+    for (std::size_t i = 0; i < headers.size(); ++i)
+    {
+        if (toUpper(headers[i].name) == name)
+            return (headers[i].value);
+    }
+    return ("");
+}
