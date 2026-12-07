@@ -1,4 +1,5 @@
 #include "ResponseHelpers.hpp"
+#include "HttpError.hpp"
 #include "config_parser/ServerConfig.hpp"
 #include <algorithm>
 #include <cctype>
@@ -40,6 +41,17 @@ HttpResponse MakeErrorResponse(int status, const ServerConfig* server)
 	else
 		response.SetBody(DefaultErrorPage(status), HTML_TYPE);
 	return (response);
+}
+
+// root が設定されていなければ、配るものがないので 404。
+// （空のまま "/index.html" とつなぐと、パソコンのルート "/" から配ってしまうため）
+const std::string& RootFor(const ServerConfig& server, const LocationConfig* location)
+{
+	if (location && !location->getRoot().empty())
+		return (location->getRoot());
+	if (server.getRoot().empty())
+		throw HttpError(404);
+	return (server.getRoot());
 }
 
 static char ToLowerChar(char c)
