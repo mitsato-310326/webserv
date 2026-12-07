@@ -1,4 +1,4 @@
-#include "../inc/StringUtils.hpp"
+#include "StringUtils.hpp"
 
 std::string strtrim(const std::string& text, const std::string& charset)
 {
