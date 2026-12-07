@@ -10,12 +10,12 @@ PARSER_SRC = src/HttpRequestsParser/ParseRequestLine.cpp \
 	  src/HttpRequestsParser/Parser.cpp \
 	  src/HttpRequestsParser/ParseUtils.cpp \
 	  src/HttpRequestsParser/Exceptions.cpp \
-	  src/StringUtils.cpp \
-	  src/UrlDecode.cpp
+	  src/utils/StringUtils.cpp \
+	  src/utils/UrlDecode.cpp
 
-SRC = ${PARSER_SRC} src/Test/HttpRequestsTest.cpp src/Test/TestScript.cpp
+SRC = ${PARSER_SRC} tests/http/HttpRequestsTest.cpp tests/http/TestScript.cpp
 OBJS = ${SRC:.cpp=.o}
-SERVER_SRC = src/main.cpp src/server/ListenSocket.cpp src/server/EventLoop.cpp \
+SERVER_SRC = src/server/main.cpp src/server/ListenSocket.cpp src/server/EventLoop.cpp \
              src/server/Client.cpp src/config_parser/ConfigParser.cpp \
              src/response/HttpResponse.cpp src/response/ResponseHelpers.cpp \
              src/response/RequestHandler.cpp src/response/PathUtils.cpp src/response/StaticFile.cpp \

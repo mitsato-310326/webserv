@@ -1,13 +1,13 @@
 NAME = test_config
 
 SRC = main.cpp \
-      ../src/config_parser/ConfigParser.cpp \
-      ../src/config_parser/ConfigDebug.cpp
+      ../../src/config_parser/ConfigParser.cpp \
+      ConfigDebug.cpp
 
 OBJS = ${SRC:.cpp=.o}
 DEPS = ${OBJS:.o=.d}
 
-INCLUDE = -I../inc
+INCLUDE = -I../../inc
 
 CC = c++
 CPPFLAGS = -Wall -Wextra -Werror -pedantic -std=c++98 -g

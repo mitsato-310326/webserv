@@ -75,7 +75,7 @@ void printTestResult(const TestResult &result, int testNum) {
 	std::cout << std::endl;
 }
 
-// ../fixtures/config/valid/x.conf -> expected/valid/x.out
+// ../../fixtures/config/valid/x.conf -> expected/valid/x.out
 std::string expectedPathFor(const std::string &filepath) {
 	size_t slash = filepath.rfind('/');
 	size_t parentSlash = filepath.rfind('/', slash - 1);
@@ -195,7 +195,7 @@ int main(int argc, char **argv) {
 	std::vector<std::string> validFiles;
 	std::vector<std::string> invalidFiles;
 
-	std::string basePath = "../fixtures/config";
+	std::string basePath = "../../fixtures/config";
 
 	getFilesInDirectory(basePath + "/valid", validFiles);
 	getFilesInDirectory(basePath + "/edge-cases", validFiles);
