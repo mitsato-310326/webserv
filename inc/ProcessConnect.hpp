@@ -2,9 +2,20 @@
 #define PROCESS_CONNECT_HPP
 
 #include <sys/types.h>
+#include <string>
+#include <vector>
+
+struct HttpRequests;
+struct HandlerResult;
+
+std::vector<std::string> CreateEnvp(const HttpRequests &request,
+	const HandlerResult &target);
 
 // On success the caller owns outputFd and is responsible for reaping the child.
 pid_t ProcessConnect(const char *path, char *const argv[],
 	char *const envp[], int &outputFd);
+
+pid_t ProcessConnect(const HttpRequests &request, const HandlerResult &target,
+	int &outputFd);
 
 #endif
