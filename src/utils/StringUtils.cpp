@@ -30,6 +30,31 @@ std::vector<std::string> csplit(const std::string& text, char c)
     return result;
 }
 
+bool FindSubstring(const std::string& text, const std::string& needle,
+    std::string::size_type& position, std::string::size_type start)
+{
+    position = text.find(needle, start);
+    return (position != std::string::npos);
+}
+
+std::pair<std::string, std::string> SplitAt(const std::string& text,
+    std::string::size_type position)
+{
+    if (position >= text.size())
+        return (std::make_pair(text, std::string()));
+    return (std::make_pair(text.substr(0, position), text.substr(position)));
+}
+
+std::pair<std::string, std::string> SplitAfter(const std::string& text,
+    const std::string& needle, std::string::size_type start)
+{
+    std::string::size_type found;
+    if (needle.empty() || !FindSubstring(text, needle, found, start))
+        return (std::make_pair(text, std::string()));
+
+    return (SplitAt(text, found + needle.size()));
+}
+
 std::pair<std::string, std::string> SplitAtFirst(const std::string& text, char c)
 {
     std::string::size_type end = text.find(c, 0);
