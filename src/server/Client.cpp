@@ -1,9 +1,8 @@
 #include "Client.hpp"
 
 #include "ListenSocket.hpp"
+#include "ResponseHelpers.hpp"
 #include "ServerError.hpp"
-#include <iostream>
-#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -11,7 +10,8 @@ static const std::size_t RECEIVE_BUFFER_BYTES = 4096;
 static const int IDLE_TIMEOUT_SECONDS = 3;
 
 Client::Client(const ListenSocket& listener)
-	: _sent(0), _state(Reading), _lastActivity(std::time(NULL)), _fd(listener.AcceptConnection())
+	: _sent(0), _state(Reading), _lastActivity(std::time(NULL)), _server(&listener.DefaultServer()),
+	  _fd(listener.AcceptConnection())
 {
 }
 
@@ -20,17 +20,41 @@ Client::~Client()
 	close(_fd);
 }
 
-bool Client::IsIdle(std::time_t now) const
+std::size_t Client::AppendPollFds(std::vector<pollfd>& fds) const
 {
-	return (std::difftime(now, _lastActivity) >= IDLE_TIMEOUT_SECONDS);
+	const short socketEvents = _state == SendingThenClose ? POLLOUT : POLLIN;
+	pollfd socket = {_fd, socketEvents, 0};
+	fds.push_back(socket);
+	return (1);
 }
 
-short Client::PollEvents() const
+bool Client::CheckTimeout(std::time_t now)
 {
-	return (_state == Reading ? POLLIN : POLLOUT);
+	const bool idle = std::difftime(now, _lastActivity) >= IDLE_TIMEOUT_SECONDS;
+	switch (_state)
+	{
+		case Reading:
+			// 何も届いていない接続は黙って閉じる。途中まで届いて止まったものには 408 を返す。
+			if (!idle)
+				return (true);
+			if (_buffer.empty())
+				return (false);
+			_lastActivity = now;
+			PrepareResponse(MakeErrorResponse(408, _server));
+			return (true);
+		case SendingThenClose:
+			return (!idle);
+	}
+	return (false);
 }
 
-bool Client::HandleEvents(short events)
+bool Client::HandleEvents(const pollfd* entries, std::size_t count)
+{
+	(void)count;
+	return (HandleSocket(entries[0].revents));
+}
+
+bool Client::HandleSocket(short events)
 {
 	if (events & (POLLERR | POLLNVAL))
 		throw ConnectionError("client socket unavailable");
@@ -48,6 +72,7 @@ bool Client::HandleEvents(short events)
 	return (!(events & POLLHUP));
 }
 
+// 受け取った分をためて、パーサーにかける。
 bool Client::ReadRequest()
 {
 	char buf[RECEIVE_BUFFER_BYTES];
@@ -59,48 +84,60 @@ bool Client::ReadRequest()
 		case 0:
 			if (_buffer.empty())
 				return (false);
-			PrepareBadRequest();
+			PrepareResponse(MakeErrorResponse(400, _server));
 			break;
 		default:
 			_lastActivity = std::time(NULL);
-			AppendData(buf, n);
+			_buffer.append(buf, n);
+			OnParseResult(_parser.RequestsParser(_buffer));
 	}
 	return (true);
 }
 
-// CGI・静的配信の接続前は、完成した要求の受け渡しだけを記録する。
-static void HandleRequest(const HttpRequests& request)
+// パーサが返したエラーの理由を、返すステータス番号に置き換える。
+static int StatusForParseError(ParseErrorReason reason)
 {
-	std::clog << "[request complete] body: " << request.body.size() << " bytes\n";
-}
-
-void Client::AppendData(const char* data, std::size_t len)
-{
-	_buffer.append(data, len);
-	do
+	switch (reason)
 	{
-		const ParseResult result = _parser.RequestsParser(_buffer);
-		switch (result.status)
-		{
-			case NeedMoreData:
-				return;
-			case ParseError:
-				PrepareBadRequest();
-				return;
-			case Complete:
-				HandleRequest(_parser.GetRequest());
-				_buffer.erase(0, result.consumed);
-				_parser = HttpRequestsParser();
-				break;
-			case ParseLoad:
-				throw ConnectionError("parser returned an internal state");
-		}
-	} while (!_buffer.empty());
+		case BodyTooLarge:
+			return (413);
+		case UnsupportedTransferEncoding:
+			return (501);
+		default:
+			return (400);
+	}
 }
 
-void Client::PrepareBadRequest()
+// パーサーの答えで次を決める。まだ途中なら待ち、壊れていればエラーを返し、そろったら処理に渡す。
+void Client::OnParseResult(const ParseResult& result)
 {
-	_response = "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+	switch (result.status)
+	{
+		case NeedMoreData:
+			return;
+		case ParseError:
+			PrepareResponse(MakeErrorResponse(StatusForParseError(result.errorReason), _server));
+			return;
+		case Complete:
+			OnRequestComplete(_parser.GetRequest());
+			return;
+		case ParseLoad:
+			throw ConnectionError("parser returned an internal state");
+	}
+}
+
+// リクエストが全部そろった。
+// どう返すかを決める部分（振り分け）は次の段階で入れるので、今は 501 を返す。
+// いまは1接続につき1リクエストを処理し、返事を送ったら切断する（Connection: close）。
+void Client::OnRequestComplete(const HttpRequests& request)
+{
+	(void)request;
+	PrepareResponse(MakeErrorResponse(501, _server));
+}
+
+void Client::PrepareResponse(const HttpResponse& response)
+{
+	_response = response.Serialize();
 	_sent = 0;
 	_state = SendingThenClose;
 }
