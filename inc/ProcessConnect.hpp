@@ -15,7 +15,9 @@ std::vector<std::string> CreateEnvp(const HttpRequests &request,
 pid_t ProcessConnect(const char *path, char *const argv[],
 	char *const envp[], int &outputFd);
 
+// The caller owns both nonblocking fds and reaps the child.
+// inputFd is -1 for an empty body. Otherwise close it after sending request.body.
 pid_t ProcessConnect(const HttpRequests &request, const HandlerResult &target,
-	int &outputFd);
+	int &inputFd, int &outputFd);
 
 #endif
