@@ -21,6 +21,7 @@ bool					    ContainsOnly(const std::string& text, const std::string allowed);
 std::string					toUpper(const std::string &text);
 std::vector<std::string> 	csplit(const std::string& text, char c);
 std::pair<std::string, std::string> SplitAtFirst(const std::string& text, char c);
+bool ParseUnsignedDecimal(const std::string& value, std::size_t& number);
 bool FindSubstring(const std::string& text, const std::string& needle,
     std::string::size_type& position, std::string::size_type start = 0);
 std::pair<std::string, std::string> SplitAt(const std::string& text,

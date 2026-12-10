@@ -1,4 +1,5 @@
 #include "StringUtils.hpp"
+#include <limits>
 
 std::string strtrim(const std::string& text, const std::string& charset)
 {
@@ -28,6 +29,21 @@ std::vector<std::string> csplit(const std::string& text, char c)
         cursor = end + 1;
     }
     return result;
+}
+
+bool ParseUnsignedDecimal(const std::string& value, std::size_t& number)
+{
+	if (!ContainsOnly(value, NUMBER))
+		return (false);
+	number = 0;
+	for (std::size_t i = 0; i < value.size(); ++i)
+	{
+		const std::size_t digit = value[i] - '0';
+		if (number > (std::numeric_limits<std::size_t>::max() - digit) / 10)
+			return (false);
+		number = number * 10 + digit;
+	}
+	return (true);
 }
 
 bool FindSubstring(const std::string& text, const std::string& needle,

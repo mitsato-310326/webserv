@@ -7,6 +7,19 @@
 #include <stdexcept>
 #include <unistd.h>
 
+pid_t ProcessConnect(const HttpRequests &request, const HandlerResult &target,
+	int &outputFd)
+{
+	const std::vector<std::string> environment = CreateEnvp(request, target);
+	std::vector<char *> envp(environment.size() + 1, NULL);
+	for (std::size_t i = 0; i < environment.size(); ++i)
+		envp[i] = const_cast<char *>(environment[i].c_str());
+
+	char *argv[] = {const_cast<char *>(target.interpreter.c_str()),
+		const_cast<char *>(target.scriptPath.c_str()), NULL};
+	return ProcessConnect(target.interpreter.c_str(), argv, &envp[0], outputFd);
+}
+
 std::vector<std::string> CreateEnvp(const HttpRequests &request,
 	const HandlerResult &target)
 {
@@ -67,17 +80,4 @@ pid_t ProcessConnect(const char *path, char *const argv[],
 	close(fd[1]);
 	outputFd = fd[0];
 	return pid;
-}
-
-pid_t ProcessConnect(const HttpRequests &request, const HandlerResult &target,
-	int &outputFd)
-{
-	const std::vector<std::string> environment = CreateEnvp(request, target);
-	std::vector<char *> envp(environment.size() + 1, NULL);
-	for (std::size_t i = 0; i < environment.size(); ++i)
-		envp[i] = const_cast<char *>(environment[i].c_str());
-
-	char *argv[] = {const_cast<char *>(target.interpreter.c_str()),
-		const_cast<char *>(target.scriptPath.c_str()), NULL};
-	return ProcessConnect(target.interpreter.c_str(), argv, &envp[0], outputFd);
 }
