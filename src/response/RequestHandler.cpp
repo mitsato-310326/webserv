@@ -178,8 +178,6 @@ static bool TryRouteCgi(const HttpRequests& request, const ServerConfig& server,
 
 	const std::pair<std::string, std::string> scriptAndInfo = SplitAt(path, scriptEnd);
 	const LocationConfig* scriptLocation = MatchLocation(server, scriptAndInfo.first);
-	result = RunCgi(scriptAndInfo.first, server, *cgiLocation,
-		scriptLocation, scriptAndInfo.second, extension);
 	if (scriptLocation && scriptLocation != location)
 	{
 		if (scriptLocation->getRedirectCode() != 0)
@@ -190,6 +188,8 @@ static bool TryRouteCgi(const HttpRequests& request, const ServerConfig& server,
 		CheckMethodAllowed(request.method, scriptLocation);
 		CheckBodySize(request, server, scriptLocation);
 	}
+	result = RunCgi(scriptAndInfo.first, server, *cgiLocation,
+		scriptLocation, scriptAndInfo.second, extension);
 	return (true);
 }
 
