@@ -1,5 +1,8 @@
 #include "ListenSocket.hpp"
+#include "HttpRequests.hpp"
+#include "ResponseHelpers.hpp"
 #include "ServerError.hpp"
+#include "config_parser/ServerConfig.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
@@ -77,6 +80,54 @@ bool ListenSocket::Serves(const ListenAddress& address) const
 	if (address.getHost() == _address.getHost())
 		return (true);
 	return (_address.getHost() == IPV4_ANY && address.getHost().find(':') == std::string::npos);
+}
+
+static std::string StripPort(const std::string& hostHeader)
+{
+	if (hostHeader.empty())
+		return ("");
+	if (hostHeader[0] == '[')
+	{
+		const std::size_t close = hostHeader.find(']');
+		return (close == std::string::npos ? hostHeader : hostHeader.substr(0, close + 1));
+	}
+	const std::size_t colon = hostHeader.find(':');
+	return (colon == std::string::npos ? hostHeader : hostHeader.substr(0, colon));
+}
+
+const ServerConfig& ListenSocket::SelectServer(const std::string& hostHeader) const
+{
+	const std::string host = StripPort(hostHeader);
+	if (!host.empty())
+	{
+		for (std::size_t s = 0; s < _servers.size(); ++s)
+		{
+			const std::vector<std::string>& names = _servers[s]->getServerNames();
+			for (std::size_t n = 0; n < names.size(); ++n)
+			{
+				if (EqualsIgnoreCase(names[n], host))
+					return (*_servers[s]);
+			}
+		}
+	}
+	return (DefaultServer());
+}
+
+std::size_t ListenSocket::MaxAllowedBodySize() const
+{
+	std::size_t maxLimit = 0;
+	for (std::size_t s = 0; s < _servers.size(); ++s)
+	{
+		if (_servers[s]->getMaxBodySize() > maxLimit)
+			maxLimit = _servers[s]->getMaxBodySize();
+		const std::vector<LocationConfig>& locations = _servers[s]->getLocations();
+		for (std::size_t l = 0; l < locations.size(); ++l)
+		{
+			if (locations[l].getMaxBodySize() > maxLimit)
+				maxLimit = locations[l].getMaxBodySize();
+		}
+	}
+	return (maxLimit > 0 ? maxLimit : static_cast<std::size_t>(MAXCONTENTLENGTH));
 }
 
 ListenSocket::~ListenSocket()

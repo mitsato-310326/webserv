@@ -23,6 +23,7 @@ class EventLoop
 		void OpenListeners();
 		void AssignServers();
 		void BuildPollSet(std::vector<pollfd>& fds, bool acceptEnabled);
+		int PollTimeoutMs() const;
 		void HandleClients(const std::vector<pollfd>& fds);
 		void AcceptClient(const ListenSocket& listener, std::vector<pollfd>& fds);
 

@@ -11,6 +11,7 @@
 #include <iostream>
 
 static const int POLL_TIMEOUT_MS = 1000;
+static const int FAST_POLL_TIMEOUT_MS = 50;
 static const int ACCEPT_RETRY_DELAY_SECONDS = 1;
 static const int IGNORED_POLL_FD = -1;
 static const std::size_t POLL_CAPACITY_GROWTH_FACTOR = 2;
@@ -157,6 +158,16 @@ void EventLoop::HandleClients(const std::vector<pollfd>& fds)
 	}
 }
 
+int EventLoop::PollTimeoutMs() const
+{
+	for (std::size_t i = 0; i < _clients.size(); ++i)
+	{
+		if (_clients[i]->NeedsFastPoll())
+			return (FAST_POLL_TIMEOUT_MS);
+	}
+	return (POLL_TIMEOUT_MS);
+}
+
 void EventLoop::Run(const volatile std::sig_atomic_t& stopRequested)
 {
 	std::vector<pollfd> fds;
@@ -165,7 +176,7 @@ void EventLoop::Run(const volatile std::sig_atomic_t& stopRequested)
 	while (!stopRequested)
 	{
 		BuildPollSet(fds, std::time(NULL) >= acceptAfter);
-		const int ready = poll(&fds[0], fds.size(), POLL_TIMEOUT_MS);
+		const int ready = poll(&fds[0], fds.size(), PollTimeoutMs());
 		if (ready < 0 && errno != EINTR)
 			throw ServerError("poll", errno);
 		if (ready < 0 || stopRequested)
