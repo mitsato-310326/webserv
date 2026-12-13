@@ -15,6 +15,7 @@ class HttpResponse
 		void SetStatus(int status);
 		// 同じ名前（大文字小文字は区別しない）があれば上書きする。
 		void SetHeader(const std::string& name, const std::string& value);
+		void AddHeader(const std::string& name, const std::string& value);
 		void SetBody(const std::string& body, const std::string& contentType);
 		void SetCloseConnection(bool close);
 

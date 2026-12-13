@@ -19,6 +19,7 @@ struct HandlerResult
 	Kind kind;
 	HttpResponse response;    // Respond のとき送る返事
 	std::string scriptPath;   // RunCgi のとき実行するスクリプト（root からの場所）
+	std::string pathInfo;     // スクリプト名に続く URL パス
 	std::string interpreter;  // RunCgi のとき使うプログラム（cgi_path の値）
 
 	HandlerResult() : kind(Respond) {}

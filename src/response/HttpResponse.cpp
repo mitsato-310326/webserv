@@ -33,6 +33,11 @@ void HttpResponse::SetHeader(const std::string& name, const std::string& value)
 		found->value = value;
 		return;
 	}
+	AddHeader(name, value);
+}
+
+void HttpResponse::AddHeader(const std::string& name, const std::string& value)
+{
 	HttpHeader header;
 	header.name = name;
 	header.value = value;

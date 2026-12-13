@@ -1,4 +1,5 @@
 #include "HttpRequestsParser.hpp"
+#include "HttpHeaderParser.hpp"
 
 void HttpRequestsParser::ParseHeader(const std::string& buffer)
 {
@@ -21,17 +22,9 @@ void HttpRequestsParser::ParseHeader(const std::string& buffer)
 
 HttpHeader HttpRequestsParser::ParseHeaderLine(const std::string& line)
 {
-	const std::pair<std::string, std::string> field =
-		SplitAtFirst(StripTrailingCRLF(line), ':');
-	if (!ContainsOnly(field.first, TOKEN_CHARS))
-		throw RequestHeaderException();
-	if (field.second.find_first_of(FORBIDDEN_HEADER_VALUE_CHARS, 0,
-			sizeof(FORBIDDEN_HEADER_VALUE_CHARS) - 1) != std::string::npos)
-		throw RequestHeaderException();
-
 	HttpHeader header;
-	header.name = toUpper(field.first);
-	header.value = strtrim(field.second, " \t");
+	if (!ParseHttpHeaderField(StripTrailingCRLF(line), header))
+		throw RequestHeaderException();
 	return (header);
 }
 
