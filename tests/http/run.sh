@@ -21,8 +21,8 @@ trap 'rm -rf -- "$build_dir"' EXIT
 cp Makefile "$build_dir/"
 cp -R inc "$build_dir/"
 cp -R src tests "$build_dir/"
-make -C "$build_dir" all
-"$build_dir/webserv" \
+make -C "$build_dir" webserv-http-test
+"$build_dir/webserv-http-test" \
     "${valid[@]}" \
     "${streams[@]}" \
     "${policy[@]}" \
