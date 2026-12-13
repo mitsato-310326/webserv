@@ -29,4 +29,7 @@ std::string NormalizePath(const std::string& path);
 
 bool EndsWith(const std::string& text, const std::string& suffix);
 
+// root の末尾の / と urlPath の先頭の / が重ならないようにつなぐ。
+std::string JoinPath(const std::string& root, const std::string& urlPath);
+
 #endif

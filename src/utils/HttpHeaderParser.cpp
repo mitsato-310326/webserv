@@ -1,4 +1,5 @@
 #include "HttpHeaderParser.hpp"
+#include "HttpRequests.hpp"
 #include "StringUtils.hpp"
 
 bool ParseHttpHeaderField(const std::string& line, HttpHeader& header)
@@ -11,7 +12,7 @@ bool ParseHttpHeaderField(const std::string& line, HttpHeader& header)
 			sizeof(FORBIDDEN_HEADER_VALUE_CHARS) - 1) != std::string::npos)
 		return (false);
 
-	header.name = toUpper(field.first);
+	header.name = field.first;
 	header.value = strtrim(field.second, " \t");
 	return (true);
 }

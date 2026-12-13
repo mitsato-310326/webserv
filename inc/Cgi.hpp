@@ -13,13 +13,14 @@ class Cgi
 		Cgi();
 		~Cgi();
 
-		void Start(const HttpRequests& request, const HandlerResult& target);
+		void Start(const HttpRequests& request, const HandlerResult& target, unsigned short serverPort = 0);
 		int InputFd() const;
 		int OutputFd() const;
 
 		// Call only when the event loop reports readiness for the corresponding fd.
 		void OnWritable();
 		void OnReadable();
+		void CloseInput();
 
 		// Check after handling pipe events and on loop ticks. This never waits for the child.
 		bool IsComplete();

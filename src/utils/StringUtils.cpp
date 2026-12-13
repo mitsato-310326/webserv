@@ -61,16 +61,6 @@ std::pair<std::string, std::string> SplitAt(const std::string& text,
     return (std::make_pair(text.substr(0, position), text.substr(position)));
 }
 
-std::pair<std::string, std::string> SplitAfter(const std::string& text,
-    const std::string& needle, std::string::size_type start)
-{
-    std::string::size_type found;
-    if (needle.empty() || !FindSubstring(text, needle, found, start))
-        return (std::make_pair(text, std::string()));
-
-    return (SplitAt(text, found + needle.size()));
-}
-
 std::pair<std::string, std::string> SplitAtFirst(const std::string& text, char c)
 {
     std::string::size_type end = text.find(c, 0);
@@ -109,15 +99,4 @@ std::string toUpper(const std::string &text)
 		uppercase += static_cast<char>(std::toupper(static_cast<unsigned char>(text[j])));
 	}
     return (uppercase);
-}
-
-std::string SearchInHeader(const std::vector<HttpHeader>& headers, const std::string& key)
-{
-    const std::string name = toUpper(key);
-    for (std::size_t i = 0; i < headers.size(); ++i)
-    {
-        if (toUpper(headers[i].name) == name)
-            return (headers[i].value);
-    }
-    return ("");
 }

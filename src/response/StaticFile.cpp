@@ -12,14 +12,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-// root の末尾の / と、パスの先頭の / が重ならないようにつなぐ。
-static std::string JoinPath(const std::string& root, const std::string& urlPath)
-{
-	if (EndsWith(root, "/"))
-		return (root.substr(0, root.size() - 1) + urlPath);
-	return (root + urlPath);
-}
-
 static bool IsUrlSafe(unsigned char c)
 {
 	return (std::isalnum(c) || std::string("-_.~/").find(static_cast<char>(c)) != std::string::npos);

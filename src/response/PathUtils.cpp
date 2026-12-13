@@ -20,6 +20,13 @@ bool EndsWith(const std::string& text, const std::string& suffix)
 	return (text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0);
 }
 
+std::string JoinPath(const std::string& root, const std::string& urlPath)
+{
+	if (EndsWith(root, "/"))
+		return (root.substr(0, root.size() - 1) + urlPath);
+	return (root + urlPath);
+}
+
 std::string NormalizePath(const std::string& path)
 {
 	std::vector<std::string> segments;

@@ -7,6 +7,7 @@
 #include "config_parser/ServerConfig.hpp"
 #include <map>
 #include <set>
+#include <unistd.h>
 
 static const unsigned int SUPPORTED_MAJOR_VERSION = 1;
 
@@ -48,13 +49,35 @@ static const LocationConfig* MatchLocation(const ServerConfig& server, const std
 	return (best);
 }
 
-// 設定順を保ちつつ、URL の先頭に最も近い拡張子付きの区切りを探す。
-static const LocationConfig* FindCgiLocation(const ServerConfig& server,
-	const std::string& pathWithSlash,
-	std::size_t& scriptEnd, std::string& extension)
+struct CgiMatch
 {
-	const LocationConfig* best = NULL;
-	scriptEnd = std::string::npos;
+	const LocationConfig* cgiLocation;
+	const LocationConfig* scriptLocation;
+	std::string scriptUrl;
+	std::string pathInfo;
+	std::string extension;
+
+	CgiMatch() : cgiLocation(NULL), scriptLocation(NULL) {}
+};
+
+static bool IsExistingDirectory(const ServerConfig& server, const LocationConfig& cgiLocation,
+	const LocationConfig* scriptLocation, const std::string& scriptUrl)
+{
+	const LocationConfig* rootSource = cgiLocation.getRoot().empty() ? scriptLocation : &cgiLocation;
+	const std::string& root = (rootSource && !rootSource->getRoot().empty())
+		? rootSource->getRoot() : server.getRoot();
+	if (root.empty())
+		return (false);
+	return (ClassifyPath(JoinPath(root, scriptUrl)) == PathDirectory);
+}
+
+// 設定順を保ちつつ、URL の先頭に最も近い拡張子付きの区切りを探す。
+// 拡張子だけのセグメント（"/.py"）や、後ろにパスが続く実在ディレクトリ（"/v1.py/index.html"）は除外する。
+static bool FindCgiMatch(const ServerConfig& server, const std::string& path, CgiMatch& match)
+{
+	// 末尾にも / を足すと、"/shop.py" と "/shop.py/extra" を同じ条件で探せる。
+	const std::string pathWithSlash = path + '/';
+	std::size_t bestEnd = std::string::npos;
 	const std::vector<LocationConfig>& locations = server.getLocations();
 	for (std::size_t i = 0; i < locations.size(); ++i)
 	{
@@ -62,18 +85,31 @@ static const LocationConfig* FindCgiLocation(const ServerConfig& server,
 		for (std::map<std::string, std::string>::const_iterator it = interpreters.begin();
 			it != interpreters.end(); ++it)
 		{
-			std::size_t match;
-			if (!FindSubstring(pathWithSlash, it->first + "/", match))
-				continue;
-			const std::size_t end = match + it->first.size();
-			if (end >= scriptEnd)
-				continue;
-			best = &locations[i];
-			scriptEnd = end;
-			extension = it->first;
+			std::size_t searchFrom = 0;
+			std::size_t pos;
+			while (FindSubstring(pathWithSlash, it->first + "/", pos, searchFrom))
+			{
+				const std::size_t end = pos + it->first.size();
+				searchFrom = end;
+				if (pos == 0 || pathWithSlash[pos - 1] == '/')
+					continue;
+				if (end >= bestEnd)
+					break;
+				const std::pair<std::string, std::string> scriptAndInfo = SplitAt(path, end);
+				const LocationConfig* scriptLocation = MatchLocation(server, scriptAndInfo.first);
+				if (end < path.size() && IsExistingDirectory(server, locations[i], scriptLocation, scriptAndInfo.first))
+					continue;
+				bestEnd = end;
+				match.cgiLocation = &locations[i];
+				match.scriptLocation = scriptLocation;
+				match.scriptUrl = scriptAndInfo.first;
+				match.pathInfo = scriptAndInfo.second;
+				match.extension = it->first;
+				break;
+			}
 		}
 	}
-	return (best);
+	return (match.cgiLocation != NULL);
 }
 
 static std::size_t MaxBodySizeFor(const ServerConfig& server, const LocationConfig* location)
@@ -147,7 +183,7 @@ static HandlerResult RunCgi(const std::string& path, const ServerConfig& server,
 	const std::string& pathInfo, const std::string& extension)
 {
 	const LocationConfig* rootSource = cgiLocation.getRoot().empty() ? prefixLocation : &cgiLocation;
-	const std::string scriptPath = RootFor(server, rootSource) + path;
+	const std::string scriptPath = JoinPath(RootFor(server, rootSource), path);
 	switch (ClassifyPath(scriptPath))
 	{
 		case PathMissing:
@@ -158,39 +194,15 @@ static HandlerResult RunCgi(const std::string& path, const ServerConfig& server,
 		case PathFile:
 			break;
 	}
+	if (access(scriptPath.c_str(), R_OK) != 0)
+		throw HttpError(403);
 	HandlerResult result;
 	result.kind = HandlerResult::RunCgi;
 	result.scriptPath = scriptPath;
+	result.scriptName = path;
 	result.pathInfo = pathInfo;
 	result.interpreter = cgiLocation.getCgiInterpreters().find(extension)->second;
 	return (result);
-}
-
-static bool TryRouteCgi(const HttpRequests& request, const ServerConfig& server,
-	const std::string& path, const LocationConfig* location, HandlerResult& result)
-{
-	// 末尾にも / を足すと、"/shop.py" と "/shop.py/extra" を同じ条件で探せる。
-	std::size_t scriptEnd;
-	std::string extension;
-	const LocationConfig* cgiLocation = FindCgiLocation(server, path + '/', scriptEnd, extension);
-	if (!cgiLocation)
-		return (false);
-
-	const std::pair<std::string, std::string> scriptAndInfo = SplitAt(path, scriptEnd);
-	const LocationConfig* scriptLocation = MatchLocation(server, scriptAndInfo.first);
-	if (scriptLocation && scriptLocation != location)
-	{
-		if (scriptLocation->getRedirectCode() != 0)
-		{
-			result = Redirect(*scriptLocation);
-			return (true);
-		}
-		CheckMethodAllowed(request.method, scriptLocation);
-		CheckBodySize(request, server, scriptLocation);
-	}
-	result = RunCgi(scriptAndInfo.first, server, *cgiLocation,
-		scriptLocation, scriptAndInfo.second, extension);
-	return (true);
 }
 
 // 次にすることを決める。エラーと決まった時点で HttpError を投げる。
@@ -201,15 +213,23 @@ static HandlerResult Decide(const HttpRequests& request, const ServerConfig& ser
 
 	// "." と ".." を整理したパスを、以後の判断すべてに使う。
 	const std::string path = NormalizePath(request.path);
+	CgiMatch cgi;
+	if (FindCgiMatch(server, path, cgi))
+	{
+		const LocationConfig* location = cgi.scriptLocation;
+		if (location && location->getRedirectCode() != 0)
+			return (Redirect(*location));
+		CheckMethodAllowed(request.method, location);
+		CheckBodySize(request, server, location);
+		return (RunCgi(cgi.scriptUrl, server, *cgi.cgiLocation,
+			location, cgi.pathInfo, cgi.extension));
+	}
+
 	const LocationConfig* location = MatchLocation(server, path);
 	if (location && location->getRedirectCode() != 0)
 		return (Redirect(*location));
 	CheckMethodAllowed(request.method, location);
 	CheckBodySize(request, server, location);
-
-	HandlerResult cgi;
-	if (TryRouteCgi(request, server, path, location, cgi))
-		return (cgi);
 
 	// ここから先はメソッドごとの処理（src/methods/）。
 	const RequestContext context = {request, path, server, location};

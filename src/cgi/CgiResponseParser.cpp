@@ -11,7 +11,8 @@ static void ApplyHeaders(const std::vector<HttpHeader>& headers,
 static std::set<std::string> ConnectionFields(const std::vector<HttpHeader>& headers);
 static bool IsSingleHeader(const std::string& name);
 static bool IsConnectionHeader(const std::string& name);
-static void ApplyHeader(const HttpHeader& header, HttpResponse& response, CgiHeaderValues& values);
+static void ApplyHeader(const std::string& upperName, const HttpHeader& header,
+	HttpResponse& response, CgiHeaderValues& values);
 static bool ParseStatus(const std::string& value, int& status);
 static void ApplyBody(const std::string& output, std::size_t bodyStart,
 	const CgiHeaderValues& values, HttpResponse& response);
@@ -61,14 +62,15 @@ static void ApplyHeaders(const std::vector<HttpHeader>& headers,
 	for (std::size_t i = 0; i < headers.size(); ++i)
 	{
 		const HttpHeader& header = headers[i];
-		if (IsSingleHeader(header.name))
+		const std::string upperName = toUpper(header.name);
+		if (IsSingleHeader(upperName))
 		{
-			if (!values.seen.insert(header.name).second)
-				throw CgiResponseParser::ParseError("Duplicate CGI header: " + header.name);
+			if (!values.seen.insert(upperName).second)
+				throw CgiResponseParser::ParseError("Duplicate CGI header: " + upperName);
 		}
-		else if (IsConnectionHeader(header.name) || connectionFields.count(header.name))
+		else if (IsConnectionHeader(upperName) || connectionFields.count(upperName))
 			continue;
-		ApplyHeader(header, response, values);
+		ApplyHeader(upperName, header, response, values);
 	}
 }
 
@@ -77,7 +79,7 @@ static std::set<std::string> ConnectionFields(const std::vector<HttpHeader>& hea
 	std::set<std::string> connectionFields;
 	for (std::size_t i = 0; i < headers.size(); ++i)
 	{
-		if (headers[i].name != "CONNECTION")
+		if (toUpper(headers[i].name) != "CONNECTION")
 			continue;
 		const std::vector<std::string> fields = csplit(headers[i].value, ',');
 		for (std::size_t j = 0; j < fields.size(); ++j)
@@ -101,24 +103,31 @@ static bool IsConnectionHeader(const std::string& name)
 		|| name == "PROXY-AUTHORIZATION");
 }
 
-static void ApplyHeader(const HttpHeader& header, HttpResponse& response, CgiHeaderValues& values)
+static void ApplyHeader(const std::string& upperName, const HttpHeader& header,
+	HttpResponse& response, CgiHeaderValues& values)
 {
-	if (header.name == "STATUS")
+	if (upperName == "STATUS")
 	{
 		int status;
 		if (!ParseStatus(header.value, status))
 			throw CgiResponseParser::ParseError("Invalid CGI Status");
+		values.status = status;
 		response.SetStatus(status);
 	}
-	else if (header.name == "CONTENT-TYPE")
-		values.contentType = header.value;
-	else if (header.name == "LOCATION")
+	else if (upperName == "CONTENT-TYPE")
 	{
-		values.location = header.value;
-		if (!values.location.empty())
-			response.SetHeader("Location", values.location);
+		if (header.value.empty())
+			throw CgiResponseParser::ParseError("Empty CGI Content-Type");
+		values.contentType = header.value;
 	}
-	else if (header.name == "CONTENT-LENGTH")
+	else if (upperName == "LOCATION")
+	{
+		if (header.value.empty())
+			throw CgiResponseParser::ParseError("Empty CGI Location");
+		values.location = header.value;
+		response.SetHeader("Location", values.location);
+	}
+	else if (upperName == "CONTENT-LENGTH")
 	{
 		if (!ParseUnsignedDecimal(header.value, values.contentLength))
 			throw CgiResponseParser::ParseError("Invalid CGI Content-Length");
@@ -137,6 +146,16 @@ static bool ParseStatus(const std::string& value, int& status)
 	return (true);
 }
 
+static bool IsRedirectStatus(int status)
+{
+	return (status >= 300 && status < 400);
+}
+
+static bool IsAbsoluteUri(const std::string& uri)
+{
+	return (!uri.empty() && uri[0] != '/' && uri.find(':') != std::string::npos);
+}
+
 static void ApplyBody(const std::string& output, std::size_t bodyStart,
 	const CgiHeaderValues& values, HttpResponse& response)
 {
@@ -145,12 +164,24 @@ static void ApplyBody(const std::string& output, std::size_t bodyStart,
 		throw CgiResponseParser::ParseError("CGI Content-Length does not match the body");
 	if (values.contentType.empty())
 	{
-		// A Location-only local redirect requires dispatch through RequestHandler.
-		if (bodySize != 0 || values.location.empty() || values.location[0] == '/'
-			|| values.location.find(':') == std::string::npos || values.seen.count("STATUS"))
-			throw CgiResponseParser::ParseError("Invalid CGI response without Content-Type");
-		response.SetStatus(302);
+		if (bodySize != 0)
+			throw CgiResponseParser::ParseError("CGI response with body requires Content-Type");
+		if (values.status == 204 || values.status == 304)
+			return;
+		if (!values.location.empty())
+		{
+			if (!values.seen.count("STATUS"))
+			{
+				// A Location-only local redirect requires dispatch through RequestHandler.
+				if (!IsAbsoluteUri(values.location))
+					throw CgiResponseParser::ParseError("Unsupported local CGI redirect");
+				response.SetStatus(302);
+				return;
+			}
+			if (IsRedirectStatus(values.status))
+				return;
+		}
+		throw CgiResponseParser::ParseError("Invalid CGI response without Content-Type");
 	}
-	else
-		response.SetBody(output.substr(bodyStart), values.contentType);
+	response.SetBody(output.substr(bodyStart), values.contentType);
 }

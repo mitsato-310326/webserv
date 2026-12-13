@@ -1,7 +1,6 @@
 #ifndef STRING_UTILS_HPP
 # define STRING_UTILS_HPP
 
-# include "HttpRequests.hpp"
 # include <string>
 # include <vector>
 # include <sstream>
@@ -26,10 +25,6 @@ bool FindSubstring(const std::string& text, const std::string& needle,
     std::string::size_type& position, std::string::size_type start = 0);
 std::pair<std::string, std::string> SplitAt(const std::string& text,
     std::string::size_type position);
-// A missing or empty match leaves the whole text in the first part.
-std::pair<std::string, std::string> SplitAfter(const std::string& text,
-    const std::string& needle, std::string::size_type start = 0);
 std::string					 strtrim(const std::string& text, const std::string& charset);
-std::string 				SearchInHeader(const std::vector<HttpHeader>& headers, const std::string& key);
 
 #endif

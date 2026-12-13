@@ -25,6 +25,7 @@ HttpHeader HttpRequestsParser::ParseHeaderLine(const std::string& line)
 	HttpHeader header;
 	if (!ParseHttpHeaderField(StripTrailingCRLF(line), header))
 		throw RequestHeaderException();
+	header.name = toUpper(header.name);
 	return (header);
 }
 
