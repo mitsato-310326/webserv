@@ -14,7 +14,7 @@ server[0] {
       autoindex       : off
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 1
+      max_body_size   : 0
       cgi_path        : (none)
     }
     location "/upload" {

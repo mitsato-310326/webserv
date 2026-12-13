@@ -12,7 +12,7 @@ void HttpRequestsParser::ParseContentLengthValue(const std::string& value)
 	if (errno == ERANGE ||
 		length > static_cast<unsigned long>(std::numeric_limits<ssize_t>::max()))
 		throw RequestHeaderException();
-	if (length > MAXCONTENTLENGTH)
+	if (length > _maxBodySize)
 		throw RequestParseException(BodyTooLarge);
 	_request.contentLength = static_cast<ssize_t>(length);
 }

@@ -1,6 +1,7 @@
 #include "HttpRequestsParser.hpp"
 
-HttpRequestsParser::HttpRequestsParser()
+HttpRequestsParser::HttpRequestsParser(std::size_t maxBodySize)
+	: _maxBodySize(maxBodySize)
 {
 	_request.versionMajor = 0;
 	_request.versionMinor = 0;
@@ -17,6 +18,11 @@ HttpRequestsParser::HttpRequestsParser()
 
 HttpRequestsParser::~HttpRequestsParser()
 {
+}
+
+void HttpRequestsParser::SetMaxBodySize(std::size_t maxBodySize)
+{
+	_maxBodySize = maxBodySize;
 }
 
 std::string::size_type	HttpRequestsParser::LineLength(const std::string& str)

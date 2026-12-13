@@ -13,8 +13,10 @@
 class HttpRequestsParser
 {
 	public:
-		HttpRequestsParser();
+		explicit HttpRequestsParser(std::size_t maxBodySize = MAXCONTENTLENGTH);
 		~HttpRequestsParser();
+
+		void SetMaxBodySize(std::size_t maxBodySize);
 
 		void Parse(const std::string& buffer);
 		// Resume a parser or its copy with the same cumulative buffer until completion.
@@ -112,6 +114,7 @@ class HttpRequestsParser
 		ParseResult				_result;
 		ChunkParseStatus		_chunkStatus;
 		std::string::size_type	_cursor;
+		std::size_t				_maxBodySize;
 };
 
 #endif

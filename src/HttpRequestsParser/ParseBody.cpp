@@ -92,7 +92,7 @@ void HttpRequestsParser::ParseChunkSizeLine(const std::string& text)
 		throw RequestBodyException();
 	errno = 0;
 	const unsigned long chunkSize = std::strtoul(sizeLine.c_str(), NULL, 16);
-	if (errno == ERANGE || chunkSize > MAXCONTENTLENGTH - _request.body.size())
+	if (errno == ERANGE || chunkSize > _maxBodySize - _request.body.size())
 		throw RequestParseException(BodyTooLarge);
 	_request.chunkBytesRemaining = chunkSize;
 	_request.chunkBytes = chunkSize;

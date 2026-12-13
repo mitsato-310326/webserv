@@ -14,7 +14,7 @@ server[0] {
       autoindex       : off
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 1
+      max_body_size   : 0
       cgi_path        : (none)
     }
     location "/api" {
@@ -24,7 +24,7 @@ server[0] {
       autoindex       : off
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 1
+      max_body_size   : 0
       cgi_path        : (none)
     }
     location "/static" {
@@ -34,7 +34,7 @@ server[0] {
       autoindex       : on
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 1
+      max_body_size   : 0
       cgi_path        : (none)
     }
     location "/upload" {
@@ -44,7 +44,7 @@ server[0] {
       autoindex       : off
       return          : code=0 target=""
       upload_store    : "/tmp/uploads"
-      max_body_size   : 1
+      max_body_size   : 0
       cgi_path        : (none)
     }
     location ~ "\.php$" {
@@ -54,7 +54,7 @@ server[0] {
       autoindex       : off
       return          : code=0 target=""
       upload_store    : ""
-      max_body_size   : 1
+      max_body_size   : 0
       cgi_path        :
         .php -> "/usr/bin/php-cgi"
     }
